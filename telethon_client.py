@@ -56,7 +56,10 @@ class TelegramProxyListener:
                 markup = getattr(event.message, "reply_markup", None)
                 if markup is not None:
                     btn_count = sum(len(row.buttons) for row in markup.rows)
-                    logger.debug("Message has reply_markup with {count} button(s)", count=btn_count)
+                    logger.debug(
+                        "Message has reply_markup with {count} button(s)",
+                        count=btn_count,
+                    )
                     for row in markup.rows:
                         for button in row.buttons:
                             url = getattr(getattr(button, "type", None), "url", None)
