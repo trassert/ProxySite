@@ -53,11 +53,17 @@ class TelegramProxyListener:
             try:
                 text = event.raw_text or ""
                 # Proxy links live in inline URL buttons, not in the post text.
-                for row in getattr(event.message.reply_markup, "rows", []):
-                    for button in row.buttons:
-                        url = getattr(button.type, "url", None)
-                        if url:
-                            text += f"\n{url}"
+                markup = getattr(event.message, "reply_markup", None)
+                if markup is not None:
+                    btn_count = sum(len(row.buttons) for row in markup.rows)
+                    logger.debug("Message has reply_markup with {count} button(s)", count=btn_count)
+                    for row in markup.rows:
+                        for button in row.buttons:
+                            url = getattr(getattr(button, "type", None), "url", None)
+                            if url:
+                                text += f"\n{url}"
+                else:
+                    logger.debug("No reply_markup on message")
                 proxies, errors = ProxyLinkParser.parse_text(text)
                 try:
                     chat = await event.get_chat()
@@ -108,9 +114,14 @@ class TelegramProxyListener:
                     )
                 if errors:
                     logger.warning(
-                        "Telegram message parse warnings: {count} invalid links from {source}",
+                        "Telegram message parse warnings: {count} invalid link(s) from {source} (text has {txt_len} chars, {btn_count} button(s) appended)",
                         count=len(errors),
                         source=source,
+                        txt_len=len(text),
+                        btn_count=sum(
+                            len(r.buttons)
+                            for r in (getattr(markup, "rows", []) if markup else [])
+                        ),
                     )
             except Exception as exc:
                 logger.exception(
