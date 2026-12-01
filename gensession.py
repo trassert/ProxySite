@@ -28,7 +28,11 @@ async def main() -> None:
         "Connecting to Telegram with session file: {session_file}",
         session_file=session_file,
     )
-    client = TelegramClient(str(session_file), api_id, api_hash)
+    client = TelegramClient(str(session_file), api_id, api_hash,
+        device_model="Bot",
+        system_version="4.16.30-vxCUSTOM",
+        lang_code="ru",
+        system_lang_code="ru",)
     await client.start()
     me = await client.get_me()
     logger.info(
