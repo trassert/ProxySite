@@ -21,12 +21,13 @@ async def main() -> None:
     session_file = session_dir / f"{config.telegram.session_name}.session"
 
     if not api_id or not api_hash:
-        logger.error(
-            "telegram.api_id and telegram.api_hash must be set in config.yml"
-        )
+        logger.error("telegram.api_id and telegram.api_hash must be set in config.yml")
         return
 
-    logger.info("Connecting to Telegram with session file: {session_file}", session_file=session_file)
+    logger.info(
+        "Connecting to Telegram with session file: {session_file}",
+        session_file=session_file,
+    )
     client = TelegramClient(str(session_file), api_id, api_hash)
     await client.start()
     me = await client.get_me()
