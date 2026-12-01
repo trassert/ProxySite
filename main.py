@@ -435,35 +435,43 @@ async def parse_links(data: ParseLinksRequest) -> ParseLinksResponse:
 
 @app.post("/api/proxies/bulk")
 async def add_bulk(data: ParseLinksRequest) -> dict:
-    """Parse and add multiple proxies from text."""
+    """Parse and add multiple proxies from text concurrently with concurrency limit."""
     proxies, errors = ProxyLinkParser.parse_text(data.text)
+    if not proxies:
+        return {
+            "added": 0,
+            "duplicates": 0,
+            "errors": errors,
+            "results": [],
+        }
+
+    # Limit concurrent checks to protect server resources
+    semaphore = asyncio.Semaphore(20)
+
+    async def process_proxy(proxy):
+        async with semaphore:
+            result, error = await _validate_and_create_proxy(proxy)
+            addr = proxy.server
+            if result:
+                return "added", addr
+            if error == config.messages.proxy_already_exists:
+                return "duplicate", addr
+            return "failed_checks", addr
+
+    results_raw = await asyncio.gather(*(process_proxy(p) for p in proxies))
 
     added = 0
     duplicates = 0
     results = []
-
-    for proxy in proxies:
-        result, error = await _validate_and_create_proxy(proxy)
-        if result:
+    for status, addr in results_raw:
+        if status == "added":
             added += 1
-            results.append(
-                {"address": f"{proxy.server}:{proxy.port}", "status": "added"}
-            )
-        elif error == config.messages.proxy_already_exists:
+            results.append({"address": addr, "status": "added"})
+        elif status == "duplicate":
             duplicates += 1
-            results.append(
-                {
-                    "address": f"{proxy.server}:{proxy.port}",
-                    "status": "duplicate",
-                }
-            )
-        elif error:
-            results.append(
-                {
-                    "address": f"{proxy.server}:{proxy.port}",
-                    "status": "failed_checks",
-                }
-            )
+            results.append({"address": addr, "status": "duplicate"})
+        else:
+            results.append({"address": addr, "status": "failed_checks"})
 
     return {
         "added": added,
@@ -611,7 +619,7 @@ async def add_proxy_api(data: dict) -> dict:
 
 
 async def stream_proxy_import(text: str):
-    """Stream one import result immediately after each proxy check."""
+    """Stream import results concurrently — each check yields immediately when done."""
     proxies, errors = ProxyLinkParser.parse_text(text)
     added = 0
     duplicates = 0
@@ -619,19 +627,30 @@ async def stream_proxy_import(text: str):
     for error in errors:
         yield f"data: {json.dumps({'type': 'error', 'message': error})}\n\n"
 
-    for proxy in proxies:
-        address = f"{proxy.server}:{proxy.port}"
-        result, error = await _validate_and_create_proxy(proxy)
-        if result:
-            added += 1
-            status = "added"
-        elif error == config.messages.proxy_already_exists:
-            duplicates += 1
-            status = "duplicate"
-        else:
-            status = "failed_checks"
+    if not proxies:
+        yield f"data: {json.dumps({'type': 'done', 'added': added, 'duplicates': duplicates})}\n\n"
+        return
 
-        yield f"data: {json.dumps({'type': 'result', 'address': address, 'status': status})}\n\n"
+    semaphore = asyncio.Semaphore(20)
+
+    async def process(proxy):
+        async with semaphore:
+            address = proxy.server
+            result, error = await _validate_and_create_proxy(proxy)
+            if result:
+                return address, "added"
+            if error == config.messages.proxy_already_exists:
+                return address, "duplicate"
+            return address, "failed_checks"
+
+    # Yield each result the moment its coroutine finishes (order may vary)
+    for coro in asyncio.as_completed([process(p) for p in proxies]):
+        addr, status = await coro
+        if status == "added":
+            added += 1
+        elif status == "duplicate":
+            duplicates += 1
+        yield f"data: {json.dumps({'type': 'result', 'address': addr, 'status': status})}\n\n"
 
     yield f"data: {json.dumps({'type': 'done', 'added': added, 'duplicates': duplicates})}\n\n"
 

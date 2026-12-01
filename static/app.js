@@ -120,15 +120,20 @@ function t(key, fallback = key) {
 
 const snackbarQueue = [];
 let snackbarActive = false;
-const SNACKBAR_MAX_QUEUE = 3;
+const SNACKBAR_MAX_QUEUE = 15;
 
 function showSnackbar(message, duration = 2000) {
   // Try to translate if message matches a known key path, otherwise use as raw string
   const translatedMessage = t(message, message);
   
-  // Skip duplicate of the last queued item
-  const lastItem = snackbarQueue[snackbarQueue.length - 1];
-  if (lastItem && lastItem.message === translatedMessage) return;
+  // Skip duplicate already queued or currently showing
+  for (let i = 0; i < snackbarQueue.length; i++) {
+    if (snackbarQueue[i].message === translatedMessage) return;
+  }
+  if (snackbarActive) {
+    const shown = document.querySelector('.snackbar.show');
+    if (shown && shown.textContent === translatedMessage) return;
+  }
 
   // Trim excess queue
   if (snackbarQueue.length >= SNACKBAR_MAX_QUEUE) {

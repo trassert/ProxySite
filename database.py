@@ -240,6 +240,24 @@ class Database:
         except aiosqlite.IntegrityError:
             return None
 
+    async def bulk_add_proxies(self, proxies: list[ProxyBase]) -> int:
+        """Insert multiple proxies in a single transaction. Returns count of successfully inserted proxies."""
+        if not proxies:
+            return 0
+        now = datetime.utcnow().isoformat()
+        params = [
+            (p.server, p.port, p.secret, p.proxy_type, p.note, now) for p in proxies
+        ]
+        async with self.transaction():
+            cursor = await self.conn.executemany(
+                """
+                INSERT OR IGNORE INTO proxies (server, port, secret, proxy_type, note, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                params,
+            )
+            return cursor.rowcount
+
     async def get_proxy(self, proxy_id: int) -> ProxyInDB | None:
         """Get single proxy by ID."""
         cursor = await self.conn.execute(
