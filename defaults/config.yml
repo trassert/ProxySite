@@ -28,7 +28,7 @@ logging:
 
 workers:
   cleanup_interval_seconds: 1800
-  ping_interval_seconds: 300
+  ping_interval_seconds: 600
   ping_delay_seconds: 0.5
   min_dislikes: 5
   failed_days: 2

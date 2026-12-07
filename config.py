@@ -17,7 +17,7 @@ logger.remove()
 logger.add(
     sys.stderr,
     level=config.logging.level,
-    format="<dim>{time:YYYY-MM-DD HH:mm:ss}</dim> | <level>{level: <8}</level> | {message}",
+    format="<dim>{time:HH:mm:ss}</dim> | <level>{level: <8}</level> | {message}",
     colorize=True,
     filter=lambda record: record["extra"].get("log_type") != "http",
 )

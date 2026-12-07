@@ -91,7 +91,7 @@ class TelegramProxyListener:
                         )
                         if check.status == PingStatus.FAILED:
                             failed += 1
-                            logger.warning(
+                            logger.debug(
                                 "Proxy {address} failed ping check from {source}",
                                 address=f"{proxy.server}:{proxy.port}",
                                 source=source,
@@ -107,16 +107,20 @@ class TelegramProxyListener:
                             )
                         else:
                             duplicates += 1
+                    summary_parts = []
+                    if added:
+                        summary_parts.append(f"{added} new")
+                    if duplicates:
+                        summary_parts.append(f"{duplicates} dup")
+                    if failed:
+                        summary_parts.append(f"{failed} failed")
                     logger.info(
-                        "Auto-scraper import from {source}: +{added} new, {duplicates} dup, {failed} failed, {total} links",
+                        "Auto-scraper import from {source}: {summary}",
                         source=source,
-                        added=added,
-                        duplicates=duplicates,
-                        failed=failed,
-                        total=len(proxies),
+                        summary=", ".join(summary_parts) or "nothing new",
                     )
                 if errors:
-                    logger.warning(
+                    logger.debug(
                         "Telegram message parse warnings: {count} invalid link(s) from {source} (text has {txt_len} chars, {btn_count} button(s) appended)",
                         count=len(errors),
                         source=source,

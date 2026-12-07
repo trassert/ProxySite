@@ -6,6 +6,7 @@ Main entry point with all routes.
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import secrets
 import uuid
@@ -293,8 +294,30 @@ def require_password(password: str, feature: str) -> None:
         raise HTTPException(status_code=403, detail=config.messages.invalid_password)
 
 
+def _client_ip(request: Request) -> str:
+    """Best-effort client IP for logging who added a proxy.
+
+    Returns the direct peer address. When the peer is a private/loopback
+    address it is most likely a reverse proxy, so the first
+    ``X-Forwarded-For`` entry is used instead to capture the real client.
+    """
+    peer = request.client.host if request.client else "unknown"
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+        is_proxy = peer_ip.is_private or peer_ip.is_loopback or peer_ip.is_link_local
+    except ValueError:
+        is_proxy = False
+    if is_proxy:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        first = forwarded.split(",", 1)[0].strip()
+        if first:
+            return first
+    return peer
+
+
 async def _validate_and_create_proxy(
     proxy: ProxyCreate,
+    source: str | None = None,
 ) -> tuple[ProxyResponse | None, str | None]:
     """Validate proxy ping and add it to the database if reachable."""
     try:
@@ -311,6 +334,12 @@ async def _validate_and_create_proxy(
     added = await db.add_proxy(proxy)
     if not added:
         return None, config.messages.proxy_already_exists
+
+    logger.info(
+        "Proxy {address} added by {source}",
+        address=f"{proxy.server}:{proxy.port}",
+        source=source or "unknown",
+    )
 
     await db.update_ping(
         proxy_id=added.id,
@@ -412,9 +441,11 @@ async def list_proxies(
 
 
 @app.post("/api/proxies", response_model=ProxyResponse | None)
-async def add_proxy(proxy: ProxyCreate) -> ProxyResponse | dict:
+async def add_proxy(
+    request: Request, proxy: ProxyCreate
+) -> ProxyResponse | dict:
     """Add a single proxy."""
-    result, error = await _validate_and_create_proxy(proxy)
+    result, error = await _validate_and_create_proxy(proxy, source=_client_ip(request))
     if error:
         if error == config.messages.proxy_already_exists:
             raise HTTPException(status_code=409, detail=error)
@@ -434,7 +465,7 @@ async def parse_links(data: ParseLinksRequest) -> ParseLinksResponse:
 
 
 @app.post("/api/proxies/bulk")
-async def add_bulk(data: ParseLinksRequest) -> dict:
+async def add_bulk(request: Request, data: ParseLinksRequest) -> dict:
     """Parse and add multiple proxies from text concurrently with concurrency limit."""
     proxies, errors = ProxyLinkParser.parse_text(data.text)
     if not proxies:
@@ -447,10 +478,11 @@ async def add_bulk(data: ParseLinksRequest) -> dict:
 
     # Limit concurrent checks to protect server resources
     semaphore = asyncio.Semaphore(20)
+    source = _client_ip(request)
 
     async def process_proxy(proxy):
         async with semaphore:
-            result, error = await _validate_and_create_proxy(proxy)
+            result, error = await _validate_and_create_proxy(proxy, source=source)
             addr = proxy.server
             if result:
                 return "added", addr
@@ -576,12 +608,12 @@ async def set_language(request: Request, response: Response, lang: str) -> dict:
 
 
 @app.post("/api/add-proxy")
-async def add_proxy_api(data: dict) -> dict:
+async def add_proxy_api(request: Request, data: dict) -> dict:
     """Add proxy via API (JSON)."""
     links = data.get("links", "")
     if isinstance(links, str) and links.strip():
         return StreamingResponse(
-            stream_proxy_import(links),
+            stream_proxy_import(links, source=_client_ip(request)),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -604,7 +636,7 @@ async def add_proxy_api(data: dict) -> dict:
             proxy_type=data.get("proxy_type", "mtproto"),
             note=data.get("note"),
         )
-        _, error = await _validate_and_create_proxy(proxy)
+        _, error = await _validate_and_create_proxy(proxy, source=_client_ip(request))
     except ValueError as e:
         return {"added": 0, "duplicates": 0, "errors": [str(e)]}
     except Exception as e:
@@ -618,7 +650,7 @@ async def add_proxy_api(data: dict) -> dict:
     return {"added": 1, "duplicates": 0, "errors": []}
 
 
-async def stream_proxy_import(text: str):
+async def stream_proxy_import(text: str, source: str | None = None):
     """Stream import results concurrently — each check yields immediately when done."""
     proxies, errors = ProxyLinkParser.parse_text(text)
     added = 0
@@ -636,7 +668,7 @@ async def stream_proxy_import(text: str):
     async def process(proxy):
         async with semaphore:
             address = proxy.server
-            result, error = await _validate_and_create_proxy(proxy)
+            result, error = await _validate_and_create_proxy(proxy, source=source)
             if result:
                 return address, "added"
             if error == config.messages.proxy_already_exists:
@@ -698,13 +730,14 @@ async def add_proxy_form(
     added = 0
     duplicates = 0
     errors: list[str] = []
+    source = _client_ip(request)
 
     if links.strip():
         proxies, parse_errors = ProxyLinkParser.parse_text(links)
         errors.extend(parse_errors)
 
         for proxy in proxies:
-            result, error = await _validate_and_create_proxy(proxy)
+            result, error = await _validate_and_create_proxy(proxy, source=source)
             if result:
                 added += 1
             elif error == config.messages.proxy_already_exists:
@@ -715,7 +748,7 @@ async def add_proxy_form(
     elif server and port and secret:
         try:
             proxy = ProxyCreate(server=server, port=port, secret=secret, note=note)
-            result, error = await _validate_and_create_proxy(proxy)
+            result, error = await _validate_and_create_proxy(proxy, source=source)
             if result:
                 added += 1
             elif error == config.messages.proxy_already_exists:
