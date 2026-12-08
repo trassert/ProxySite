@@ -618,15 +618,6 @@ html.dark .theme-toggle .icon-moon {
   margin-bottom: 24px;
 }
 
-@media (max-width: 600px) {
-  .cta-wrapper {
-    margin-bottom: 16px;
-  }
-  .btn-hero {
-    width: 100%;
-  }
-}
-
 .btn-filled:hover {
   box-shadow: var(--md-sys-elevation-2);
   filter: brightness(1.08);
@@ -724,10 +715,6 @@ html.dark .btn-tonal:hover {
   color: var(--md-sys-color-on-secondary-container);
 }
 
-.filter-buttons .segment-btn {
-  padding: 8px 14px;
-}
-
 .filter-btn .icon,
 .sort-buttons .icon {
   width: 16px;
@@ -749,14 +736,6 @@ html.dark .btn-tonal:hover {
 .filter-btn.active[data-filter="down"] {
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
-}
-
-@media (max-width: 1000px) {
-  .controls-bar {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
 }
 
 /* ============================================
@@ -939,12 +918,7 @@ html.dark .btn-tonal:hover {
   }
 
   .link-buttons {
-    width: 100%;
     gap: 8px;
-  }
-
-  .link-btn {
-    flex: 1 1 120px;
   }
 }
 
@@ -1649,19 +1623,7 @@ html:not(.dark) .snackbar {
   }
 
   .link-btn {
-    flex: 1 1 auto;
     padding: 8px 12px;
-  }
-
-  .controls-bar {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .segment-btn {
-    padding: 8px;
-    font-size: 13px;
-    white-space: nowrap;
   }
 
   /* Compact language dialog on small screens */
