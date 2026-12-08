@@ -284,7 +284,7 @@ function sortBy(sort) {
 function toggleFilter(category, button) {
   const url = new URL(window.location);
   const raw = url.searchParams.get("filter");
-  const current = raw ? raw.split(",").filter(Boolean) : [];
+  const current = raw !== null ? raw.split(",").filter(Boolean) : ["ok"];
   const index = current.indexOf(category);
   if (index === -1) {
     current.push(category);
