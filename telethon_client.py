@@ -52,7 +52,6 @@ class TelegramProxyListener:
         async def _on_new_message(event: events.NewMessage.Event) -> None:
             try:
                 text = event.raw_text or ""
-                # Proxy links live in inline URL buttons, not in the post text.
                 markup = getattr(event.message, "reply_markup", None)
                 if markup is not None:
                     btn_count = sum(len(row.buttons) for row in markup.rows)

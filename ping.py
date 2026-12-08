@@ -71,34 +71,32 @@ class PingChecker:
     PROTO_TAG_INTERMEDIATE = b"\xee\xee\xee\xee"
     PROTO_TAG_SECURE = b"\xdd\xdd\xdd\xdd"
 
-    # Reserved patterns that must NOT appear in handshake
     RESERVED_NONCE_FIRST_CHARS = [b"\xef"]
     RESERVED_NONCE_BEGININGS = [
-        b"\x48\x45\x41\x44",  # HEAD
-        b"\x50\x4f\x53\x54",  # POST
-        b"\x47\x45\x54\x20",  # GET
+        b"\x48\x45\x41\x44",
+        b"\x50\x4f\x53\x54",
+        b"\x47\x45\x54\x20",
         b"\xee\xee\xee\xee",
         b"\xdd\xdd\xdd\xdd",
-        b"\x16\x03\x01\x02",  # TLS
+        b"\x16\x03\x01\x02",
     ]
     RESERVED_NONCE_CONTINUES = [b"\x00\x00\x00\x00"]
 
-    # Realistic TLS cipher suites (matching modern browsers)
     TLS_CIPHER_SUITES = (
-        0x1301,  # TLS_AES_128_GCM_SHA256
-        0x1302,  # TLS_AES_256_GCM_SHA384
-        0x1303,  # TLS_CHACHA20_POLY1305_SHA256
-        0xC02B,  # TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
-        0xC02F,  # TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
-        0xC02C,  # TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
-        0xC030,  # TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
-        0xCCA9,  # TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
-        0xCCA8,  # TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
-        0x009C,  # TLS_RSA_WITH_AES_128_GCM_SHA256
-        0x009D,  # TLS_RSA_WITH_AES_256_GCM_SHA384
-        0x002F,  # TLS_RSA_WITH_AES_128_CBC_SHA
-        0x0035,  # TLS_RSA_WITH_AES_256_CBC_SHA
-        0x000A,  # TLS_RSA_WITH_3DES_EDE_CBC_SHA
+        0x1301,
+        0x1302,
+        0x1303,
+        0xC02B,
+        0xC02F,
+        0xC02C,
+        0xC030,
+        0xCCA9,
+        0xCCA8,
+        0x009C,
+        0x009D,
+        0x002F,
+        0x0035,
+        0x000A,
     )
 
     @classmethod
@@ -121,8 +119,6 @@ class PingChecker:
                 is_fallback=False,
             )
 
-        # Pin the connection to a validated IP so DNS rebinding cannot redirect
-        # the probe to a private address after the check above.
         connect_host = resolved[0]
 
         secret = cls._normalize_secret(secret)
@@ -245,7 +241,6 @@ class PingChecker:
         if mode == ProxyMode.FAKE_TLS:
             check = cls._fake_tls_check
         else:
-            # Default and obfuscated modes use the obfuscated handshake.
             check = cls._obfuscated_handshake_check
 
         remaining = deadline - loop.time()
@@ -285,7 +280,6 @@ class PingChecker:
                 timeout=remaining,
             )
 
-            # Generate valid handshake
             handshake = cls._build_obfuscated_handshake(secret)
 
             writer.write(handshake)
@@ -298,7 +292,6 @@ class PingChecker:
 
             ping_ms = int((loop.time() - start) * 1000)
 
-            # Wait for server response (encrypted handshake response)
             remaining = deadline - loop.time()
             if remaining <= 0:
                 return False, None
@@ -308,11 +301,9 @@ class PingChecker:
                     reader.read(64),
                     timeout=min(remaining, 1.0),
                 )
-                # Server should respond with 64 bytes
                 if len(response) >= 8:
                     return True, ping_ms
             except TimeoutError:
-                # Connection accepted but no response yet - still valid
                 if not writer.is_closing():
                     return True, ping_ms
                 return False, None
@@ -327,10 +318,8 @@ class PingChecker:
     @classmethod
     def _build_obfuscated_handshake(cls, secret: str | None) -> bytes:
         """Build valid 64-byte MTProto obfuscated handshake."""
-        # Generate random 64-byte array
         rnd = bytearray(os.urandom(cls.HANDSHAKE_LEN))
 
-        # Ensure first bytes don't match reserved patterns
         while True:
             if rnd[:1] in cls.RESERVED_NONCE_FIRST_CHARS:
                 rnd[:1] = os.urandom(1)
@@ -343,7 +332,6 @@ class PingChecker:
                 continue
             break
 
-        # Set protocol tag based on secret type
         if secret:
             secret_bytes = bytes.fromhex(secret)
             if secret_bytes.startswith(b"\xdd"):
@@ -353,35 +341,29 @@ class PingChecker:
             else:
                 proto_tag = cls.PROTO_TAG_ABRIDGED
         else:
-            # Default: use secure protocol
             proto_tag = cls.PROTO_TAG_SECURE
 
         rnd[cls.PROTO_TAG_POS : cls.PROTO_TAG_POS + 4] = proto_tag
 
-        # Set DC index (random valid DC 1-5)
         dc_idx = random.randint(1, 5)
         rnd[cls.DC_IDX_POS : cls.DC_IDX_POS + 4] = struct.pack("<I", dc_idx)
 
-        # Derive the encryption key/IV from bytes 8-56 of the nonce
         enc_key_and_iv = rnd[cls.SKIP_LEN : cls.SKIP_LEN + cls.KEY_LEN + cls.IV_LEN]
         enc_key = enc_key_and_iv[: cls.KEY_LEN]
         enc_iv = enc_key_and_iv[cls.KEY_LEN :]
 
-        # Encrypt from position 56 onwards (proto_tag and dc_idx)
         encrypted_part = cls._aes_ctr_encrypt(
             bytes(rnd[cls.PROTO_TAG_POS :]),
             enc_key,
             int.from_bytes(enc_iv, "big"),
         )
 
-        # Combine: first 56 bytes unchanged + encrypted part
         return bytes(rnd[: cls.PROTO_TAG_POS]) + encrypted_part
 
     @classmethod
     def _aes_ctr_encrypt(cls, data: bytes, key: bytes, iv: int) -> bytes:
         """Simple AES-CTR encryption using pycryptodome or cryptography."""
         try:
-            # Try pycryptodome first
             from Crypto.Cipher import AES
 
             cipher = AES.new(key, AES.MODE_CTR, nonce=iv.to_bytes(8, "big"))
@@ -390,7 +372,6 @@ class PingChecker:
             pass
 
         try:
-            # Try cryptography library
             from cryptography.hazmat.primitives.ciphers import (
                 Cipher,
                 algorithms,
@@ -404,7 +385,6 @@ class PingChecker:
         except ImportError:
             pass
 
-        # Fallback: use pyaes (pure Python)
         try:
             import pyaes
 
@@ -414,7 +394,6 @@ class PingChecker:
                 aes.encrypt(data[i : i + 16]) for i in range(0, len(data), 16)
             )
         except ImportError:
-            # Last resort: XOR with key (not secure but allows ping to work)
             result = bytearray()
             for i, byte in enumerate(data):
                 result.append(byte ^ key[i % len(key)])
@@ -473,7 +452,6 @@ class PingChecker:
 
             ping_ms = int((loop.time() - start) * 1000)
 
-            # TLS record validation
             if len(header) < 5:
                 return False, None
 
@@ -495,15 +473,12 @@ class PingChecker:
     @classmethod
     def _build_tls_client_hello(cls, server_name: str | None) -> bytes:
         """Build randomized TLS ClientHello to avoid JA3 fingerprinting."""
-        # Randomize cipher order slightly
         ciphers = list(cls.TLS_CIPHER_SUITES)
         if random.random() < 0.3:
-            # Occasionally shuffle last few ciphers
             ciphers[-5:] = random.sample(ciphers[-5:], len(ciphers[-5:]))
 
         extensions = b""
 
-        # SNI extension
         if server_name and not cls._is_ip(server_name):
             try:
                 name = server_name.encode("idna")
@@ -519,7 +494,6 @@ class PingChecker:
                     struct.pack("!HH", 0x0000, len(server_name_list)) + server_name_list
                 )
 
-        # Random padding extension (GREASE)
         if random.random() < 0.5:
             grease_ext = struct.pack("!HH", random.randint(0x0A0A, 0xFAFA), 0)
             extensions += grease_ext
@@ -529,7 +503,6 @@ class PingChecker:
         cipher_bytes = b"".join(struct.pack("!H", cipher) for cipher in ciphers)
         cipher_suites = struct.pack("!H", len(cipher_bytes)) + cipher_bytes
 
-        # ClientHello
         client_hello = (
             b"\x03\x03"
             + random_bytes
@@ -542,7 +515,6 @@ class PingChecker:
 
         handshake = b"\x01" + struct.pack("!I", len(client_hello))[1:] + client_hello
 
-        # TLS record with randomized version
         tls_version = random.choice([b"\x03\x01", b"\x03\x03"])
         return b"\x16" + tls_version + struct.pack("!H", len(handshake)) + handshake
 
@@ -590,7 +562,6 @@ class PingChecker:
         if not value:
             return None
 
-        # Extract from URL if present
         if "secret=" in value or "://" in value:
             try:
                 parsed = urlparse(value if "://" in value else f"https://{value}")

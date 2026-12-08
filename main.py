@@ -107,8 +107,7 @@ async def ping_worker() -> None:
             down = 0
             cycle_start = time.monotonic()
 
-            # Process in batches of 10 to avoid overloading network/file handles
-            batch_size = 10
+            batch_size = config.workers.ping_batch_size
             for i in range(0, len(proxies), batch_size):
                 batch = proxies[i : i + batch_size]
                 tasks = [
@@ -174,7 +173,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Add middleware in order: rate limit first, then logging
 app.add_middleware(RequestLogger)
 app.add_middleware(RateLimiter)
 
@@ -192,14 +190,13 @@ async def i18n_middleware(request: Request, call_next):
     """Detect language and add to request state."""
     request.state.lang = detect_language(request)
     response = await call_next(request)
-    # Set lang cookie if not present
     if "lang" not in request.cookies:
         response.set_cookie(
             key="lang",
             value=request.state.lang,
-            max_age=31536000,  # 1 year
-            httponly=False,  # Allow JS access
-            samesite="lax",
+            max_age=config.app.lang_cookie_max_age,
+            httponly=False,
+            samesite=config.app.lang_cookie_samesite,
             secure=request.url.scheme == "https",
         )
     return response
@@ -367,7 +364,6 @@ def _parse_filter(filter: str) -> list[str]:
     return categories or ["ok"]
 
 
-# Calculate static version once at startup
 STATIC_VERSION = int((Path(__file__).parent / "static" / "app.js").stat().st_mtime)
 
 
@@ -474,8 +470,7 @@ async def add_bulk(request: Request, data: ParseLinksRequest) -> dict:
             "results": [],
         }
 
-    # Limit concurrent checks to protect server resources
-    semaphore = asyncio.Semaphore(20)
+    semaphore = asyncio.Semaphore(config.workers.check_concurrency)
     source = _client_ip(request)
 
     async def process_proxy(proxy):
@@ -531,7 +526,6 @@ async def vote(
 
     likes, dislikes, current_vote = result
 
-    # Position is calculated client-side after vote; no need for extra DB query
     return VoteResponse(
         success=True,
         likes=likes,
@@ -597,9 +591,9 @@ async def set_language(request: Request, response: Response, lang: str) -> dict:
     response.set_cookie(
         key="lang",
         value=lang,
-        max_age=31536000,
+        max_age=config.app.lang_cookie_max_age,
         httponly=False,
-        samesite="lax",
+        samesite=config.app.lang_cookie_samesite,
         secure=request.url.scheme == "https",
     )
     return {"success": True, "lang": lang}
@@ -661,7 +655,7 @@ async def stream_proxy_import(text: str, source: str | None = None):
         yield f"data: {json.dumps({'type': 'done', 'added': added, 'duplicates': duplicates})}\n\n"
         return
 
-    semaphore = asyncio.Semaphore(20)
+    semaphore = asyncio.Semaphore(config.workers.check_concurrency)
 
     async def process(proxy):
         async with semaphore:
@@ -673,7 +667,6 @@ async def stream_proxy_import(text: str, source: str | None = None):
                 return address, "duplicate"
             return address, "failed_checks"
 
-    # Yield each result the moment its coroutine finishes (order may vary)
     for coro in asyncio.as_completed([process(p) for p in proxies]):
         addr, status = await coro
         if status == "added":
@@ -784,7 +777,6 @@ if __name__ == "__main__":
     def _bind_urls(host: str, port: int) -> list[str]:
         """Build the URLs the app is reachable at, given the bind host."""
         if host in ("0.0.0.0", "::"):
-            # Bound to all interfaces: prefer the machine IP, fall back to localhost.
             ip = _local_ip()
             return [f"http://{ip}:{port}", f"http://localhost:{port}"]
         if host in ("127.0.0.1", "localhost", "::1"):
@@ -830,6 +822,6 @@ if __name__ == "__main__":
         app,
         host=bind_host,
         port=bind_port,
-        access_log=False,  # Disable default Uvicorn access logs
-        log_config=None,  # Use our custom logging config from config.py
+        access_log=False,
+        log_config=None,
     )

@@ -30,15 +30,12 @@ def get_locale(lang: str) -> dict:
 
 def detect_language(request: Request) -> str:
     """Detect language from Accept-Language header or cookie."""
-    # Check cookie first
     cookie_lang = request.cookies.get("lang")
     if cookie_lang in SUPPORTED_LANGUAGES:
         return cookie_lang
 
-    # Parse Accept-Language header
     accept_lang = request.headers.get("accept-language", "")
     if accept_lang:
-        # Parse header like "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"
         for part in accept_lang.split(","):
             lang = part.split(";")[0].split("-")[0].strip()
             if lang in SUPPORTED_LANGUAGES:

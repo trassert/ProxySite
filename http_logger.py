@@ -26,26 +26,20 @@ class RequestLogger(BaseHTTPMiddleware):
     - Shows only important information
     """
 
-    # Paths that are logged but grouped (count duplicates within time window)
     GROUPED_PATTERNS = [
         r"^/api/vote/\d+$",
         r"^/api/proxies",
     ]
 
-    # Max entries kept per grouped path before old ones roll off
-    HISTORY_MAXLEN = 100
-
     def __init__(self, app):
         super().__init__(app)
-        # Store request counts: {pattern_key: deque of (timestamp, status))}
         self.request_history: dict = defaultdict(
-            lambda: deque(maxlen=self.HISTORY_MAXLEN)
+            lambda: deque(maxlen=config.http_log.history_maxlen)
         )
 
     @staticmethod
     def _normalize_path(path: str) -> str:
         """Normalize path by replacing numeric IDs with placeholder."""
-        # Replace numeric IDs with * for grouping
         return re.sub(r"/\d+(?=/|$)", "/*", path)
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
@@ -53,22 +47,17 @@ class RequestLogger(BaseHTTPMiddleware):
         path = request.url.path
         method = request.method
 
-        # Skip logging for certain paths
         if any(path.startswith(skip) for skip in config.http_log.skip_paths):
             return await call_next(request)
 
-        # Get client info
         client_host = request.client.host if request.client else "unknown"
 
-        # Time the request
         start_time = time.time()
         response = await call_next(request)
         duration = time.time() - start_time
 
-        # Extract status code
         status_code = response.status_code
 
-        # Log the request
         self._log_request(
             method=method,
             path=path,
@@ -99,21 +88,17 @@ class RequestLogger(BaseHTTPMiddleware):
         group_window = config.http_log.group_window_seconds
         group_interval = config.http_log.group_count_interval
 
-        # Check if this is a grouped path
         if self._is_grouped_path(path):
             normalized = self._normalize_path(path)
             key = (method, normalized, status)
             history = self.request_history[key]
 
-            # Remove old entries outside the time window
             while history and (current_time - history[0][0]) > group_window:
                 history.popleft()
 
-            # Count recent similar requests
             count = len(history)
             history.append((current_time, status))
 
-            # Log first request immediately, then every group_interval-th request
             if count == 0:
                 self._log_message(method, normalized, client, status, duration)
             elif count % group_interval == group_interval - 1:
@@ -126,7 +111,6 @@ class RequestLogger(BaseHTTPMiddleware):
                     note=config.http_log.repeat_suffix.format(count=count + 1),
                 )
         else:
-            # For non-grouped paths, always log
             self._log_message(method, path, client, status, duration)
 
     def _log_message(
@@ -139,7 +123,6 @@ class RequestLogger(BaseHTTPMiddleware):
         note: str = "",
     ) -> None:
         """Write formatted log message."""
-        # Truncate long paths
         max_path_length = config.http_log.max_path_length
         if len(path) > max_path_length:
             keep = max_path_length - len("...")

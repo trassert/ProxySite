@@ -175,7 +175,6 @@ class Database:
         """Update proxy ping status."""
         now = datetime.utcnow().isoformat()
 
-        # Determine failed_since value: set when proxy becomes FAILED, clear when recovers
         cursor = await self.conn.execute(
             "SELECT ping_status, failed_since FROM proxies WHERE id = ?",
             (proxy_id,),
@@ -309,7 +308,6 @@ class Database:
             conditions.append("is_fallback = 1")
         if "down" in filter_set:
             conditions.append("ping_status = 'failed'")
-        # Pending (untested) and pinned proxies are always visible.
         conditions.append("ping_status = 'pending' OR pinned = 1")
 
         where_clause = "WHERE " + " OR ".join(
@@ -317,7 +315,6 @@ class Database:
         )
 
         order_clause = {
-            # Ensure pinned proxies appear first in Top (likes) view
             SortBy.LIKES: "pinned DESC, likes - dislikes DESC, likes DESC",
             SortBy.PING: """
                 CASE

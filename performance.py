@@ -26,8 +26,10 @@ class RateLimiter(BaseHTTPMiddleware):
 
     def __init__(self, app):
         super().__init__(app)
-        self.requests: dict[str, deque] = {}  # {ip: deque of timestamps}
+        self.requests: dict[str, deque] = {}
         self.max_clients = config.rate_limit.max_clients
+        self.history_maxlen = config.rate_limit.history_maxlen
+        self.log_throttle_seconds = config.rate_limit.log_throttle_seconds
 
     @staticmethod
     def _limits() -> dict[str, int]:
@@ -48,7 +50,6 @@ class RateLimiter(BaseHTTPMiddleware):
         client_ip = request.client.host if request.client else "unknown"
         path = request.url.path
 
-        # Find the most specific matching limit (longest prefix wins).
         limit = None
         for prefix, rate in self._limits().items():
             if path.startswith(prefix) and (
@@ -63,22 +64,17 @@ class RateLimiter(BaseHTTPMiddleware):
         current_time = time.time()
         window_start = current_time - config.rate_limit.window_seconds
 
-        # Initialize or reuse bounded deque per IP
         if client_ip not in self.requests:
-            # Evict oldest IP when at capacity (O(1) vs O(N) min scan)
             if len(self.requests) >= self.max_clients:
                 self.requests.pop(next(iter(self.requests)))
-            self.requests[client_ip] = deque(maxlen=256)
+            self.requests[client_ip] = deque(maxlen=self.history_maxlen)
 
         dq = self.requests[client_ip]
 
-        # Remove old requests outside the window
         while dq and dq[0] <= window_start:
             dq.popleft()
 
-        # Check limit
         if len(dq) >= limit:
-            # Throttle logging: log at most once per 60s per IP, regardless of path
             last_log_key = f"ratelog:{client_ip}"
             if cache_store.get(last_log_key) is None:
                 logger.warning(
@@ -86,7 +82,11 @@ class RateLimiter(BaseHTTPMiddleware):
                     client=client_ip,
                     path=path,
                 )
-                cache_store.set(last_log_key, current_time, ttl_seconds=60)
+                cache_store.set(
+                    last_log_key,
+                    current_time,
+                    ttl_seconds=self.log_throttle_seconds,
+                )
 
             return Response(
                 content=json.dumps({"detail": config.messages.rate_limit_exceeded}),
@@ -101,7 +101,9 @@ class RateLimiter(BaseHTTPMiddleware):
 class CacheStore:
     """LRU in-memory cache with size limit and TTL."""
 
-    def __init__(self, maxsize: int = 512):
+    def __init__(self, maxsize: int | None = None):
+        if maxsize is None:
+            maxsize = config.cache.maxsize
         self.cache: OrderedDict = OrderedDict()
         self.maxsize = maxsize
 
@@ -110,7 +112,6 @@ class CacheStore:
         if key in self.cache:
             value, expires_at = self.cache[key]
             if time.time() < expires_at:
-                # Move to end (most recently used)
                 self.cache.move_to_end(key)
                 return value
             del self.cache[key]
@@ -136,5 +137,4 @@ class CacheStore:
                 del self.cache[k]
 
 
-# Global cache instance with reasonable LRU capacity
-cache_store = CacheStore(maxsize=512)
+cache_store = CacheStore()

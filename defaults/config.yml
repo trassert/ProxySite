@@ -14,6 +14,8 @@ app:
   voter_cookie_samesite: lax
   voter_secret_file: "data/.voter_secret"
   voter_secret_bytes: 32
+  lang_cookie_max_age: 31536000
+  lang_cookie_samesite: lax
 
 logging:
   level: INFO
@@ -33,6 +35,8 @@ workers:
   min_dislikes: 5
   failed_days: 2
   skip_failed_hours: 2
+  ping_batch_size: 10
+  check_concurrency: 20
 
 ping:
   timeout_seconds: 5.0
@@ -47,11 +51,15 @@ rate_limit:
   limit_proxies: 30
   limit_add_proxy: 10
   limit_homepage: 120
+  history_maxlen: 256
+  log_throttle_seconds: 60
 
 cache:
   ttl_seconds: 60
+  maxsize: 512
 
 http_log:
+  history_maxlen: 100
   skip_paths:
     - "/static/"
     - "/health"

@@ -12,7 +12,6 @@ config = ConfigManager(CONFIG_PATH, defaults=DEFAULTS_PATH)
 
 logger = logger.bind(log_type="system")
 
-# Logging configuration
 logger.remove()
 logger.add(
     sys.stderr,
