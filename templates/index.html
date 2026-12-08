@@ -80,7 +80,7 @@
         <div class="stat-chip">
           <svg class="icon" viewBox="0 0 24 24">
             <path
-              d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
+              d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"
             />
           </svg>
           <span class="value">{{ stats.total_proxies }}</span> {{ t.stats.proxies }}
@@ -96,7 +96,7 @@
         <div class="stat-chip">
           <svg class="icon" viewBox="0 0 24 24">
             <path
-              d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"
+              d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"
             />
           </svg>
           <span class="value">{{ stats.online_count or 0 }}</span> {{ t.stats.online }}
@@ -125,9 +125,7 @@
 
       <!-- Controls Bar -->
       <div class="controls-bar">
-        <span class="controls-label">{{ total }} {{ t.controls.found }}</span>
-        <div class="controls-group">
-          <div class="segmented-buttons filter-buttons">
+        <div class="segmented-buttons filter-buttons">
             <button
               class="segment-btn filter-btn {% if 'ok' in filter.split(',') %}active{% endif %}"
               data-filter="ok"
@@ -167,16 +165,7 @@
               class="segment-btn {% if sort_by == 'likes' %}active{% endif %}"
               onclick="sortBy('likes')"
             >
-            <svg
-              class="icon"
-              viewBox="0 0 24 24"
-              style="
-                width: 16px;
-                height: 16px;
-                margin-right: 4px;
-                vertical-align: middle;
-              "
-            >
+            <svg class="icon" viewBox="0 0 24 24">
               <path
                 d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
               />
@@ -187,16 +176,7 @@
             class="segment-btn {% if sort_by == 'ping' %}active{% endif %}"
             onclick="sortBy('ping')"
           >
-            <svg
-              class="icon"
-              viewBox="0 0 24 24"
-              style="
-                width: 16px;
-                height: 16px;
-                margin-right: 4px;
-                vertical-align: middle;
-              "
-            >
+            <svg class="icon" viewBox="0 0 24 24">
               <path
                 d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"
               />
@@ -207,16 +187,7 @@
             class="segment-btn {% if sort_by == 'newest' %}active{% endif %}"
             onclick="sortBy('newest')"
           >
-            <svg
-              class="icon"
-              viewBox="0 0 24 24"
-              style="
-                width: 16px;
-                height: 16px;
-                margin-right: 4px;
-                vertical-align: middle;
-              "
-            >
+            <svg class="icon" viewBox="0 0 24 24">
               <path
                 d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"
               />
@@ -224,7 +195,6 @@
             {{ t.controls.sort_new }}
           </button>
         </div>
-      </div>
       </div>
 
       <!-- Proxy List -->
