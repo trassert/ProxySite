@@ -441,9 +441,7 @@ async def list_proxies(
 
 
 @app.post("/api/proxies", response_model=ProxyResponse | None)
-async def add_proxy(
-    request: Request, proxy: ProxyCreate
-) -> ProxyResponse | dict:
+async def add_proxy(request: Request, proxy: ProxyCreate) -> ProxyResponse | dict:
     """Add a single proxy."""
     result, error = await _validate_and_create_proxy(proxy, source=_client_ip(request))
     if error:
