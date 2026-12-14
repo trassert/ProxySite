@@ -1,5 +1,4 @@
-"""
-Performance optimizations for high-traffic scenarios.
+"""Performance optimizations for high-traffic scenarios.
 Includes rate limiting and caching.
 """
 
@@ -18,8 +17,7 @@ from config import config, logger
 
 
 class RateLimiter(BaseHTTPMiddleware):
-    """
-    Token bucket rate limiter.
+    """Token bucket rate limiter.
     Prevents API abuse and protects against DDoS.
     Uses bounded per-IP deques to avoid unbounded memory growth.
     """

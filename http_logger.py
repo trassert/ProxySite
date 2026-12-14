@@ -1,5 +1,4 @@
-"""
-HTTP Request Logger Middleware for FastAPI.
+"""HTTP Request Logger Middleware for FastAPI.
 Provides clean, filtered logging of HTTP requests without spam.
 """
 
@@ -16,8 +15,7 @@ from config import access_logger, config
 
 
 class RequestLogger(BaseHTTPMiddleware):
-    """
-    Middleware for clean HTTP request logging with filtering.
+    """Middleware for clean HTTP request logging with filtering.
 
     Features:
     - Filters repeated requests within time window

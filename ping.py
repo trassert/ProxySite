@@ -1,5 +1,4 @@
-"""
-Ping checker for MTProto proxies.
+"""Ping checker for MTProto proxies.
 
 The checker verifies the proxy protocol itself instead of trusting any server
 that happens to answer on the port:

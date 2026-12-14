@@ -26,25 +26,42 @@ line-length = 88
 indent-width = 4
 target-version = "py311"
 
+
 [tool.ruff.lint]
 select = [
-    "E4",
-    "E7",
-    "E9",
-    "W",
-    "F",
-    "Q",
-    "I",
-    "UP",
-    "PERF",
-    "ASYNC",
-    "C4",
-    "ISC",
-    "RET",
-    "FURB",
-    "FLY",
-    "TRY",
-    "PTH",
+    "E4", # Import issues
+    "E7", # Comparison and exception issues
+    "E9", # Runtime errors
+    "W", # Whitespace and indentation warnings
+    "F", # Unused variables, undefined names
+    "Q", # Quote consistency
+    "I", # Import sorting
+    "UP", # Modernize syntax
+    "PERF", # Performance issues
+    "ASYNC", # Blocking calls in async code
+    "C4", # Better comprehensions
+    "ISC", # Implicit string concatenation
+    "RET", # Return statement issues
+    "FURB", # Code modernization suggestions
+    "FLY", # Use f-strings instead
+    "TRY", # try/except anti-patterns
+    "PTH", # Use pathlib instead of os.path
+    "B", # Common bugs and design issues
+    "SIM", # Simplify code
+    "PIE", # Misc improvements
+    "RSE", # Raise style
+    "LOG", # Logging issues
+    "RUF100", # Unused noqa directives
+    "RUF010", # Type conversion in f-str
+    "TCH", # Imports used only for type checking
+    "S105", # Hardcoded password
+    "S106", # ...in function argument
+    "D202", # Blank line after docstring
+    "D209", # Blank line before docstring
+    "D212", # Multi-line docstring
+    "D410", # Blank line after docstring
+    "D411", # Blank line before docstring
+    "D412", # Blank lines between docstring
 ]
 ignore = []
 fixable = ["ALL"]

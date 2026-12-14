@@ -1,20 +1,22 @@
-"""
-Database layer for MTProto Proxy Hub.
+"""Database layer for MTProto Proxy Hub.
 Async SQLite with aiosqlite.
 """
 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import aiosqlite
 
 from config import config
 from models import PingStatus, ProxyBase, ProxyInDB, ProxyType, SortBy
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 
 class Database:
@@ -382,8 +384,7 @@ class Database:
         voter_id: str,
         vote_type: str,
     ) -> tuple[int, int, str | None] | None:
-        """
-        Record, switch or remove a vote.
+        """Record, switch or remove a vote.
 
         Clicking the same vote again removes it. Returns
         ``(likes, dislikes, current_vote)`` where ``current_vote`` is the
@@ -454,8 +455,7 @@ class Database:
         return {row["proxy_id"]: row["vote_type"] for row in rows}
 
     async def delete_most_disliked(self, min_dislikes: int | None = None) -> int:
-        """
-        Delete proxies when dislikes exceed half of likes, but never below min_dislikes.
+        """Delete proxies when dislikes exceed half of likes, but never below min_dislikes.
         Returns count of deleted proxies.
         """
         if min_dislikes is None:
@@ -492,8 +492,7 @@ class Database:
         return deleted_count
 
     async def delete_old_failed_proxies(self, days: int | None = None) -> int:
-        """
-        Delete proxies that have been in FAILED status for more than specified days.
+        """Delete proxies that have been in FAILED status for more than specified days.
         Returns count of deleted proxies.
         """
         if days is None:
@@ -573,8 +572,7 @@ class Database:
     async def get_all_for_ping(
         self, skip_failed_hours: int | None = None
     ) -> list[tuple[int, str, int, str, ProxyType]]:
-        """
-        Get proxies for ping checking. Returns (id, server, port, secret).
+        """Get proxies for ping checking. Returns (id, server, port, secret).
         Skips proxies that failed recently (within skip_failed_hours) to avoid spamming dead proxies.
         """
         if skip_failed_hours is None:

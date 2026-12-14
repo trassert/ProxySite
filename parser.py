@@ -21,8 +21,7 @@ class ProxyLinkParser:
 
     @classmethod
     def clean_link(cls, url: str) -> str:
-        """
-        Clean a proxy URL by removing trailing punctuation and artifacts
+        """Clean a proxy URL by removing trailing punctuation and artifacts
         that might be captured from messy text.
         """
         url = url.strip()
@@ -33,8 +32,7 @@ class ProxyLinkParser:
 
     @classmethod
     def parse_single(cls, url: str) -> ProxyBase | None:
-        """
-        Parse a single proxy URL.
+        """Parse a single proxy URL.
         Returns ProxyBase or None if invalid.
         """
         url = cls.clean_link(url)
@@ -73,8 +71,7 @@ class ProxyLinkParser:
 
     @classmethod
     def parse_text(cls, text: str) -> tuple[list[ProxyBase], list[str]]:
-        """
-        Extract all proxy links from text.
+        """Extract all proxy links from text.
         Returns (list of valid proxies, list of error messages).
         """
         proxies: list[ProxyBase] = []

@@ -1,5 +1,4 @@
-"""
-MTProto Proxy Hub - FastAPI Application.
+"""MTProto Proxy Hub - FastAPI Application.
 Main entry point with all routes.
 """
 

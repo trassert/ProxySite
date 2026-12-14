@@ -1,5 +1,4 @@
-"""
-Pydantic models for MTProto Proxy Hub.
+"""Pydantic models for MTProto Proxy Hub.
 Full type coverage with validation.
 """
 
@@ -90,8 +89,6 @@ class ProxyBase(BaseModel):
 
 class ProxyCreate(ProxyBase):
     """Model for creating a new proxy."""
-
-    pass
 
 
 class ProxyInDB(ProxyBase):
