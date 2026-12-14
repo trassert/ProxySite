@@ -45,8 +45,8 @@
     "qr": "QR",
     "down": "Офлайн",
     "pending": "Ожидание",
-    "sponsor_yes": "Да",
-    "sponsor_no": "Нет"
+    "sponsor_yes": "Спонсор",
+    "sponsor_no": "нет"
   },
   "add_dialog": {
     "title": "Добавить прокси",

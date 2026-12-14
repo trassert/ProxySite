@@ -223,11 +223,10 @@
               {% endif %} {% if proxy.sponsor_ok is not none %}
               <div
                 class="sponsor-badge{% if proxy.sponsor_ok %} yes{% endif %}"
-                title="{% if proxy.sponsor_ok %}{{ proxy.sponsor_title or t.proxy_card.sponsor_yes }}{% else %}{{ t.proxy_card.sponsor_no }}{% endif %}"
+                title="{% if current_lang == 'ru' %}Спонсор - {% else %}Sponsor - {% endif %}{% if proxy.sponsor_ok %}{{ proxy.sponsor_title or t.proxy_card.sponsor_yes }}{% elif current_lang == 'ru' %}нет{% else %}No{% endif %}"
               >
-                {% if proxy.sponsor_ok %}{{ proxy.sponsor_title or
-                t.proxy_card.sponsor_yes }}{% else %}{{
-                t.proxy_card.sponsor_no }}{% endif %}
+                {% if current_lang == 'ru' %}Спонсор - {% else %}Sponsor - {% endif %}{% if proxy.sponsor_ok %}{{ proxy.sponsor_title or
+                t.proxy_card.sponsor_yes }}{% elif current_lang == 'ru' %}нет{% else %}No{% endif %}
               </div>
               {% endif %}
             </div>

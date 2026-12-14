@@ -45,8 +45,8 @@
     "qr": "QR",
     "down": "Down",
     "pending": "Pending",
-    "sponsor_yes": "Yes",
-    "sponsor_no": "No"
+    "sponsor_yes": "Sponsor",
+    "sponsor_no": "No sponsor"
   },
   "add_dialog": {
     "title": "Add Proxy",
