@@ -44,7 +44,7 @@ ping:
 
 sponsor:
   enabled: false
-  refresh_interval_seconds: 2592000
+  refresh_interval_seconds: 604800
   check_interval_seconds: 300
   checks_per_poll: 1
   ping_max_age_seconds: 1800
