@@ -220,6 +220,16 @@
               <div class="proxy-note">
                 <span>{{ proxy.note }}</span>
               </div>
+              {% endif %} {% if proxy.sponsor_ok is not none %}
+              <div
+                class="sponsor-badge{% if proxy.sponsor_ok %} yes{% endif %}"
+                title="{{ t.proxy_card.sponsor }}: {% if proxy.sponsor_ok %}{{ t.proxy_card.sponsor_yes }}{% else %}{{ t.proxy_card.sponsor_no }}{% endif %}"
+              >
+                {{ t.proxy_card.sponsor }}: {% if proxy.sponsor_ok %}{{
+                t.proxy_card.sponsor_yes }} 💰{% else %}{{
+                t.proxy_card.sponsor_no }}{% endif %}{% if proxy.sponsor_title %}
+                — {{ proxy.sponsor_title }}{% endif %}
+              </div>
               {% endif %}
             </div>
             {% set badge_class = 'fallback' if proxy.is_fallback else

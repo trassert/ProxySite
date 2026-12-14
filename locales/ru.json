@@ -44,7 +44,10 @@
     "copy_link": "Ссылка",
     "qr": "QR",
     "down": "Офлайн",
-    "pending": "Ожидание"
+    "pending": "Ожидание",
+    "sponsor": "Спонсор-канал",
+    "sponsor_yes": "Да",
+    "sponsor_no": "Нет"
   },
   "add_dialog": {
     "title": "Добавить прокси",

@@ -11,7 +11,7 @@ Community-driven Telegram proxy aggregator with real-time ping monitoring, votin
 ## Features
 
 - **Proxy Aggregation**: Add and manage MTProto and WEB proxies from multiple sources
-- **Real-time Ping Monitoring**: Uses protocol-specific GET checks with TCP fallback
+- **Real-time Ping Monitoring**: Verifies the proxy protocol itself (FakeTLS HMAC or MTProto `req_pq`), with TCP-only results shown as warnings
 - **Voting System**: Like/dislike proxies to help community find the best ones
 - **Automatic Cleanup**: 
   - Removes most disliked proxies (5+ dislikes) every 30 minutes
@@ -24,11 +24,25 @@ Community-driven Telegram proxy aggregator with real-time ping monitoring, votin
 
 ### Ping Checking
 
-MTProto entries use the **MTProto Proxy-get** protocol (not simple TCP connect) to accurately check proxy availability. WEB entries use the HTTPS bridge GET endpoint and fall back to a TCP connect check when the bridge request fails.
+MTProto entries are checked at the protocol level:
 
-For MTProto, the checker sends a valid obfuscated handshake and measures the response. For WEB, it sends an HTTPS GET to the bridge URL derived from the hostname and secret.
+- `ee` FakeTLS proxies must answer with a TLS ServerHello whose HMAC was produced with the proxy secret.
+- `dd` and plain proxies must complete an obfuscated2 handshake and return a valid `resPQ` for `req_pq_multi`.
 
-This ensures proxies actually work with Telegram, not just accept TCP connections.
+A port that only accepts TCP connections is reported as a WARNING fallback, never as a working proxy. WEB entries use the HTTPS bridge GET endpoint.
+
+### Sponsor-channel detection
+
+Telegram reports a sponsored channel through `help.getPromoData` to an authorized user account connected through the proxy. When enabled, the sponsor worker reuses the scraper session to probe proxies and stores `Sponsor channel: Yes/No` on each card.
+
+The feature is opt-in and requires `api_id`/`api_hash` plus a session created with `uv run gensession.py`:
+
+```yaml
+sponsor:
+  enabled: true
+```
+
+Proxies that cannot be checked show no badge. Traffic of the configured user account passes through the probed proxies.
 
 ### Background Workers
 
@@ -37,6 +51,11 @@ This ensures proxies actually work with Telegram, not just accept TCP connection
 - Checks all proxies using their protocol-specific GET check
 - Updates ping status (OK/WARNING/FAILED)
 - Skips recently failed proxies (2 hour cooldown) to reduce load
+
+#### Sponsor Worker
+- Polls every minute for proxies whose sponsor state is unknown or older than 30 minutes
+- Detects sponsored channels through each proxy using the authorized user session
+- Disabled unless `sponsor.enabled` is `true` and a session exists
 
 #### Cleanup Worker
 - Runs every 30 minutes
@@ -170,6 +189,9 @@ telegram:
   channels:
     - telemtrs
     - "@your_channel_id"
+
+sponsor:
+  enabled: false
 ```
 
 ### Telegram proxy ingestion

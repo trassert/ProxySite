@@ -44,7 +44,10 @@
     "copy_link": "Copy",
     "qr": "QR",
     "down": "Down",
-    "pending": "Pending"
+    "pending": "Pending",
+    "sponsor": "Sponsor channel",
+    "sponsor_yes": "Yes",
+    "sponsor_no": "No"
   },
   "add_dialog": {
     "title": "Add Proxy",

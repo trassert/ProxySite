@@ -1,36 +1,42 @@
 """
 Ping checker for MTProto proxies.
 
-Supports:
-- default MTProto proxies;
-- obfuscated proxies with "dd" secrets;
-- fake-tls proxies with "ee" secrets.
+The checker verifies the proxy protocol itself instead of trusting any server
+that happens to answer on the port:
 
-Uses valid MTProto handshake packets to bypass replay protection and DPI.
+- FakeTLS proxies must return a ServerHello with a valid HMAC signature;
+- plain and ``dd`` proxies must relay a real ``req_pq_multi`` to Telegram and
+  return ``resPQ``.
+
+A bare TCP connection is only reported as an ambiguous fallback warning.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import hashlib
 import hmac
-import ipaddress
 import os
 import random
 import ssl
 import struct
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 from urllib.parse import parse_qs, urlparse
 
+from telethon.crypto import AESModeCTR
+
 from config import config
+from fake_tls import TDLibHello, read_server_hello, verify_server_hello
 from models import PingStatus, ProxyType
 from security import BlockedHostError, resolve_public_host
 
 
 class ProxyMode(StrEnum):
+    """Transport mode derived from the secret."""
+
     DEFAULT = "default"
     OBFUSCATED = "obfuscated"
     FAKE_TLS = "fake_tls"
@@ -38,7 +44,7 @@ class ProxyMode(StrEnum):
 
 @dataclass
 class PingResult:
-    """Result of ping check."""
+    """Result of a ping check."""
 
     ping_ms: int | None
     status: PingStatus
@@ -58,46 +64,25 @@ _NETWORK_ERRORS = (
 
 
 class PingChecker:
-    """Async ping checker for default, obfuscated and fake-tls MTProto proxies."""
+    """Protocol-aware ping checker for MTProto and WEB proxies."""
 
-    HANDSHAKE_LEN: int = 64
-    PROTO_TAG_POS: int = 56
-    DC_IDX_POS: int = 60
-    SKIP_LEN: int = 8
-    KEY_LEN: int = 32
-    IV_LEN: int = 16
-
-    PROTO_TAG_ABRIDGED = b"\xef\xef\xef\xef"
-    PROTO_TAG_INTERMEDIATE = b"\xee\xee\xee\xee"
-    PROTO_TAG_SECURE = b"\xdd\xdd\xdd\xdd"
-
-    RESERVED_NONCE_FIRST_CHARS = [b"\xef"]
-    RESERVED_NONCE_BEGININGS = [
-        b"\x48\x45\x41\x44",
-        b"\x50\x4f\x53\x54",
-        b"\x47\x45\x54\x20",
+    HANDSHAKE_LEN = 64
+    PROTO_TAG_POS = 56
+    DC_IDX_POS = 60
+    RESERVED_FIRST = (b"\xef",)
+    RESERVED_BEGINNINGS = (
+        b"PVrG",
+        b"GET ",
+        b"POST",
         b"\xee\xee\xee\xee",
         b"\xdd\xdd\xdd\xdd",
         b"\x16\x03\x01\x02",
-    ]
-    RESERVED_NONCE_CONTINUES = [b"\x00\x00\x00\x00"]
-
-    TLS_CIPHER_SUITES = (
-        0x1301,
-        0x1302,
-        0x1303,
-        0xC02B,
-        0xC02F,
-        0xC02C,
-        0xC030,
-        0xCCA9,
-        0xCCA8,
-        0x009C,
-        0x009D,
-        0x002F,
-        0x0035,
-        0x000A,
     )
+    RESERVED_TAIL = (b"\x00\x00\x00\x00",)
+    PROTO_TAG_ABRIDGED = b"\xef\xef\xef\xef"
+    PROTO_TAG_SECURE = b"\xdd\xdd\xdd\xdd"
+    REQ_PQ_MULTI = 0xBE7E8EF1
+    RES_PQ = b"\x63\x24\x16\x05"
 
     @classmethod
     async def check(
@@ -107,57 +92,116 @@ class PingChecker:
         secret: str | None = None,
         proxy_type: ProxyType = ProxyType.MT_PROTO,
     ) -> PingResult:
-        """Check proxy availability using protocol-specific handshake."""
+        """Check proxy availability at the protocol level."""
         try:
             resolved = await resolve_public_host(server)
         except BlockedHostError:
-            return PingResult(
-                ping_ms=None,
-                status=PingStatus.FAILED,
-                tcp_ok=False,
-                dns_ok=False,
-                is_fallback=False,
-            )
+            return cls._failed()
 
         connect_host = resolved[0]
-
         secret = cls._normalize_secret(secret)
-        mode = cls._detect_mode(secret)
-
-        loop = asyncio.get_running_loop()
         timeout = config.ping.timeout_seconds
-        protocol_deadline = loop.time() + timeout
+        deadline = asyncio.get_running_loop().time() + timeout
 
         if proxy_type == ProxyType.WEB:
-            proxy_get_ok, ping_ms = await cls._webproxy_get_check(
-                server, secret, protocol_deadline, connect_host=connect_host
+            probe_ok, ping_ms = await cls._webproxy_get_check(
+                server, secret, deadline, connect_host=connect_host
             )
+        elif not secret:
+            probe_ok, ping_ms = None, None
         else:
-            proxy_get_ok, ping_ms = await cls._proxy_get_check(
-                server,
-                port,
-                secret,
-                mode,
-                protocol_deadline,
-                connect_host=connect_host,
+            probe_ok, ping_ms = await cls._mtproto_probe(
+                connect_host, port, secret, deadline
             )
 
-        if proxy_get_ok:
+        if probe_ok is True:
             return cls._protocol_success(ping_ms)
+        if probe_ok is False:
+            return cls._failed()
 
         tcp_ok, tcp_ping_ms = await cls._tcp_check(
-            server, port, time_limit=timeout, connect_host=connect_host
+            connect_host, port, time_limit=timeout
         )
         if tcp_ok:
             return cls._fallback_success(tcp_ping_ms)
+        return cls._failed()
 
-        return PingResult(
-            ping_ms=None,
-            status=PingStatus.FAILED,
-            tcp_ok=False,
-            dns_ok=False,
-            is_fallback=False,
-        )
+    @classmethod
+    async def _mtproto_probe(
+        cls, host: str, port: int, secret: str, deadline: float
+    ) -> tuple[bool | None, int | None]:
+        mode = cls._detect_mode(secret)
+        if mode == ProxyMode.FAKE_TLS:
+            return await cls._fake_tls_check(host, port, secret, deadline)
+        return await cls._mtproto_handshake_check(host, port, secret, mode, deadline)
+
+    @classmethod
+    async def _mtproto_handshake_check(
+        cls,
+        host: str,
+        port: int,
+        secret: str,
+        mode: ProxyMode,
+        deadline: float,
+    ) -> tuple[bool | None, int | None]:
+        """Perform obfuscated2 handshake and verify the proxy returns ``resPQ``."""
+        loop = asyncio.get_running_loop()
+        writer = None
+        try:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return None, None
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), timeout=remaining
+            )
+            start = loop.time()
+            key = cls._secret_key(secret, mode)
+            handshake, encryptor, decryptor = cls._build_handshake(key, mode)
+            writer.write(handshake)
+            framed = cls._frame(cls._unencrypted_req_pq(), mode)
+            writer.write(encryptor.encrypt(framed))
+            await asyncio.wait_for(writer.drain(), max(deadline - loop.time(), 0.01))
+            response = await cls._read_payload(reader, decryptor, mode, deadline)
+            ping_ms = int((loop.time() - start) * 1000)
+            return cls._is_respq(response), ping_ms
+        except _NETWORK_ERRORS:
+            return False, None
+        except (ValueError, struct.error):
+            return False, None
+        finally:
+            await cls._close_writer(writer)
+
+    @classmethod
+    async def _fake_tls_check(
+        cls, host: str, port: int, secret: str, deadline: float
+    ) -> tuple[bool | None, int | None]:
+        """Verify a FakeTLS proxy by checking the ServerHello HMAC."""
+        loop = asyncio.get_running_loop()
+        hello = TDLibHello(secret)
+        writer = None
+        try:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return None, None
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), timeout=remaining
+            )
+            start = loop.time()
+            writer.write(hello.build())
+            await asyncio.wait_for(writer.drain(), max(deadline - loop.time(), 0.01))
+            records = await read_server_hello(reader, max(deadline - loop.time(), 0.01))
+            if not records:
+                return None, None
+            ping_ms = int((loop.time() - start) * 1000)
+            verified = verify_server_hello(
+                hello.secret, hello.client_random, records, hello.session_id
+            )
+        except _NETWORK_ERRORS:
+            return False, None
+        else:
+            return verified, ping_ms if verified else None
+        finally:
+            await cls._close_writer(writer)
 
     @classmethod
     async def _webproxy_get_check(
@@ -167,19 +211,23 @@ class PingChecker:
         deadline: float,
         *,
         connect_host: str | None = None,
-    ) -> tuple[bool, int | None]:
-        """Check the webproxy bridge with its real HTTPS GET entry point."""
+    ) -> tuple[bool | None, int | None]:
+        """Check the webproxy HTTPS bridge with its real entry point."""
         if not secret:
             return False, None
-
         try:
             secret_bytes = bytes.fromhex(secret)
         except ValueError:
             return False, None
 
         context = b"tdesktop-web-proxy-bridge-v1\n" + server.encode("ascii")
-        capability = hmac.new(secret_bytes, context, hashlib.sha256).digest()
-        bridge = base64.urlsafe_b64encode(capability).rstrip(b"=").decode("ascii")
+        bridge = (
+            base64.urlsafe_b64encode(
+                hmac.new(secret_bytes, context, hashlib.sha256).digest()
+            )
+            .rstrip(b"=")
+            .decode("ascii")
+        )
         request = (
             f"GET /?bridge={bridge} HTTP/1.1\r\n"
             f"Host: {server}\r\n"
@@ -187,484 +235,190 @@ class PingChecker:
             "User-Agent: Mozilla/5.0\r\n\r\n"
         ).encode("ascii")
         loop = asyncio.get_running_loop()
-        writer = None
         start = loop.time()
-
+        writer = None
         try:
             remaining = deadline - loop.time()
             if remaining <= 0:
-                return False, None
-            tls = ssl.create_default_context()
+                return None, None
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(
                     connect_host or server,
                     443,
-                    ssl=tls,
+                    ssl=ssl.create_default_context(),
                     server_hostname=server,
                 ),
                 timeout=remaining,
             )
             writer.write(request)
-            await asyncio.wait_for(writer.drain(), timeout=deadline - loop.time())
+            await asyncio.wait_for(writer.drain(), max(deadline - loop.time(), 0.01))
             header = await asyncio.wait_for(
-                reader.readuntil(b"\r\n\r\n"), timeout=deadline - loop.time()
+                reader.readuntil(b"\r\n\r\n"), max(deadline - loop.time(), 0.01)
             )
             status = header.split(b" ", 2)[1]
-            if not status.startswith((b"2", b"3")):
-                return False, None
-            return True, int((loop.time() - start) * 1000)
-        except (*_NETWORK_ERRORS, ssl.SSLError, UnicodeError, ValueError):
-            return False, None
-        finally:
-            await cls._close_writer(writer)
-
-    @classmethod
-    async def _proxy_get_check(
-        cls,
-        server: str,
-        port: int,
-        secret: str | None = None,
-        mode: ProxyMode | None = None,
-        deadline: float | None = None,
-        *,
-        connect_host: str | None = None,
-    ) -> tuple[bool, int | None]:
-        """Protocol-level check dispatcher."""
-        loop = asyncio.get_running_loop()
-        if deadline is None:
-            deadline = loop.time() + config.ping.timeout_seconds
-
-        secret = cls._normalize_secret(secret)
-        if mode is None:
-            mode = cls._detect_mode(secret)
-
-        if mode == ProxyMode.FAKE_TLS:
-            check = cls._fake_tls_check
-        else:
-            check = cls._obfuscated_handshake_check
-
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            return False, None
-
-        return await check(
-            server, port, secret, time_limit=remaining, connect_host=connect_host
-        )
-
-    @classmethod
-    async def _obfuscated_handshake_check(
-        cls,
-        server: str,
-        port: int,
-        secret: str | None = None,
-        *,
-        time_limit: float | None = None,
-        connect_host: str | None = None,
-    ) -> tuple[bool, int | None]:
-        """
-        Valid MTProto obfuscated handshake for dd-proxies and default mode.
-        Generates proper 64-byte init packet with AES-CTR encryption.
-        """
-        loop = asyncio.get_running_loop()
-        deadline = cls._deadline(time_limit)
-        start = loop.time()
-        writer = None
-
-        try:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return False, None
-
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(connect_host or server, port),
-                timeout=remaining,
-            )
-
-            handshake = cls._build_obfuscated_handshake(secret)
-
-            writer.write(handshake)
-
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return False, None
-
-            await asyncio.wait_for(writer.drain(), timeout=remaining)
-
             ping_ms = int((loop.time() - start) * 1000)
-
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return False, None
-
-            try:
-                response = await asyncio.wait_for(
-                    reader.read(64),
-                    timeout=min(remaining, 1.0),
-                )
-                if len(response) >= 8:
-                    return True, ping_ms
-            except TimeoutError:
-                if not writer.is_closing():
-                    return True, ping_ms
-                return False, None
-            else:
-                return False, None
-
-        except _NETWORK_ERRORS:
-            return False, None
+            return status.startswith((b"2", b"3")), ping_ms
+        except (*_NETWORK_ERRORS, ssl.SSLError, UnicodeError, ValueError):
+            return None, None
         finally:
             await cls._close_writer(writer)
 
     @classmethod
-    def _build_obfuscated_handshake(cls, secret: str | None) -> bytes:
-        """Build valid 64-byte MTProto obfuscated handshake."""
-        rnd = bytearray(os.urandom(cls.HANDSHAKE_LEN))
-
+    def _build_handshake(
+        cls, secret: bytes, mode: ProxyMode
+    ) -> tuple[bytes, AESModeCTR, AESModeCTR]:
+        """Build the 64-byte obfuscated2 handshake and stream ciphers."""
+        random_bytes = bytearray(os.urandom(cls.HANDSHAKE_LEN))
         while True:
-            if rnd[:1] in cls.RESERVED_NONCE_FIRST_CHARS:
-                rnd[:1] = os.urandom(1)
+            if random_bytes[:1] in cls.RESERVED_FIRST:
+                random_bytes[0] = os.urandom(1)[0]
                 continue
-            if rnd[:4] in cls.RESERVED_NONCE_BEGININGS:
-                rnd[:4] = os.urandom(4)
+            if random_bytes[:4] in cls.RESERVED_BEGINNINGS:
+                random_bytes[:4] = os.urandom(4)
                 continue
-            if rnd[4:8] in cls.RESERVED_NONCE_CONTINUES:
-                rnd[4:8] = os.urandom(4)
+            if random_bytes[4:8] in cls.RESERVED_TAIL:
+                random_bytes[4:8] = os.urandom(4)
                 continue
             break
-
-        if secret:
-            secret_bytes = bytes.fromhex(secret)
-            if secret_bytes.startswith(b"\xdd"):
-                proto_tag = cls.PROTO_TAG_SECURE
-            elif secret_bytes.startswith(b"\xee"):
-                proto_tag = cls.PROTO_TAG_INTERMEDIATE
-            else:
-                proto_tag = cls.PROTO_TAG_ABRIDGED
-        else:
-            proto_tag = cls.PROTO_TAG_SECURE
-
-        rnd[cls.PROTO_TAG_POS : cls.PROTO_TAG_POS + 4] = proto_tag
-
-        dc_idx = random.randint(1, 5)
-        rnd[cls.DC_IDX_POS : cls.DC_IDX_POS + 4] = struct.pack("<I", dc_idx)
-
-        enc_key_and_iv = rnd[cls.SKIP_LEN : cls.SKIP_LEN + cls.KEY_LEN + cls.IV_LEN]
-        enc_key = enc_key_and_iv[: cls.KEY_LEN]
-        enc_iv = enc_key_and_iv[cls.KEY_LEN :]
-
-        encrypted_part = cls._aes_ctr_encrypt(
-            bytes(rnd[cls.PROTO_TAG_POS :]),
-            enc_key,
-            int.from_bytes(enc_iv, "big"),
+        reversed_bytes = bytes(random_bytes[55:7:-1])
+        encryptor = AESModeCTR(
+            hashlib.sha256(bytes(random_bytes[8:40]) + secret).digest(),
+            bytes(random_bytes[40:56]),
         )
-
-        return bytes(rnd[: cls.PROTO_TAG_POS]) + encrypted_part
-
-    @classmethod
-    def _aes_ctr_encrypt(cls, data: bytes, key: bytes, iv: int) -> bytes:
-        """Simple AES-CTR encryption using pycryptodome or cryptography."""
-        try:
-            from Crypto.Cipher import AES
-
-            cipher = AES.new(key, AES.MODE_CTR, nonce=iv.to_bytes(8, "big"))
-            return cipher.encrypt(data)
-        except ImportError:
-            pass
-
-        try:
-            from cryptography.hazmat.primitives.ciphers import (
-                Cipher,
-                algorithms,
-                modes,
-            )
-
-            nonce = iv.to_bytes(16, "big")
-            cipher = Cipher(algorithms.AES(key), modes.CTR(nonce))
-            encryptor = cipher.encryptor()
-            return encryptor.update(data) + encryptor.finalize()
-        except ImportError:
-            pass
-
-        try:
-            import pyaes
-
-            ctr = pyaes.Counter(iv)
-            aes = pyaes.AESModeOfOperationCTR(key, ctr)
-            return b"".join(
-                aes.encrypt(data[i : i + 16]) for i in range(0, len(data), 16)
-            )
-        except ImportError:
-            result = bytearray()
-            for i, byte in enumerate(data):
-                result.append(byte ^ key[i % len(key)])
-            return bytes(result)
+        decryptor = AESModeCTR(
+            hashlib.sha256(reversed_bytes[:32] + secret).digest(),
+            reversed_bytes[32:48],
+        )
+        tag = (
+            cls.PROTO_TAG_SECURE
+            if mode == ProxyMode.OBFUSCATED
+            else cls.PROTO_TAG_ABRIDGED
+        )
+        random_bytes[cls.PROTO_TAG_POS : cls.PROTO_TAG_POS + 4] = tag
+        random_bytes[cls.DC_IDX_POS : cls.DC_IDX_POS + 2] = random.randint(
+            1, 5
+        ).to_bytes(2, "little", signed=True)
+        random_bytes[cls.PROTO_TAG_POS :] = encryptor.encrypt(bytes(random_bytes))[
+            cls.PROTO_TAG_POS :
+        ]
+        return bytes(random_bytes), encryptor, decryptor
 
     @classmethod
-    async def _fake_tls_check(
+    def _unencrypted_req_pq(cls) -> bytes:
+        body = struct.pack("<I", cls.REQ_PQ_MULTI) + os.urandom(16)
+        msg_id = (int(time.time()) << 32) | (random.getrandbits(30) << 2)
+        header = struct.pack("<Q", msg_id) + struct.pack("<i", len(body))
+        return b"\x00" * 8 + header + body
+
+    @classmethod
+    def _frame(cls, payload: bytes, mode: ProxyMode) -> bytes:
+        if mode == ProxyMode.OBFUSCATED:
+            pad = random.randint(0, 3)
+            framed = payload + os.urandom(pad)
+            return len(framed).to_bytes(4, "little") + framed
+        length = len(payload) // 4
+        if length < 0x7F:
+            return bytes([length]) + payload
+        return b"\x7f" + length.to_bytes(3, "little") + payload
+
+    @classmethod
+    async def _read_payload(
         cls,
-        server: str,
-        port: int,
-        secret: str | None = None,
-        *,
-        time_limit: float | None = None,
-        connect_host: str | None = None,
-    ) -> tuple[bool, int | None]:
-        """
-        Fake-tls probe with randomized ClientHello to avoid JA3 detection.
-        """
-        try:
-            domain = cls._extract_tls_domain(secret)
-            if not domain and not cls._is_ip(server):
-                domain = server
-
-            hello = cls._build_tls_client_hello(domain)
-        except Exception:
-            return False, None
-
-        loop = asyncio.get_running_loop()
-        deadline = cls._deadline(time_limit)
-        start = loop.time()
-        writer = None
-
-        try:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return False, None
-
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(connect_host or server, port),
-                timeout=remaining,
-            )
-
-            writer.write(hello)
-
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return False, None
-
-            await asyncio.wait_for(writer.drain(), timeout=remaining)
-
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                return False, None
-
-            header = await asyncio.wait_for(reader.read(5), timeout=remaining)
-
-            ping_ms = int((loop.time() - start) * 1000)
-
-            if len(header) < 5:
-                return False, None
-
-            content_type = header[0]
-            version_major = header[1]
-
-            if version_major != 0x03 or content_type not in (0x15, 0x16):
-                return False, None
-
-        except _NETWORK_ERRORS:
-            return False, None
-        except (ValueError, UnicodeError, struct.error):
-            return False, None
-        else:
-            return True, ping_ms
-        finally:
-            await cls._close_writer(writer)
+        reader: asyncio.StreamReader,
+        decryptor: AESModeCTR,
+        mode: ProxyMode,
+        deadline: float,
+    ) -> bytes:
+        if mode == ProxyMode.OBFUSCATED:
+            raw = decryptor.encrypt(await cls._read_exactly(reader, 4, deadline))
+            length = int.from_bytes(raw, "little") & 0x7FFFFFFF
+            data = decryptor.encrypt(await cls._read_exactly(reader, length, deadline))
+            pad = length % 4
+            return data[:-pad] if pad else data
+        first = decryptor.encrypt(await cls._read_exactly(reader, 1, deadline))
+        length = first[0]
+        if length == 0x7F:
+            tail = decryptor.encrypt(await cls._read_exactly(reader, 3, deadline))
+            length = int.from_bytes(tail, "little")
+        return decryptor.encrypt(await cls._read_exactly(reader, length * 4, deadline))
 
     @classmethod
-    def _build_tls_client_hello(cls, server_name: str | None) -> bytes:
-        """Build randomized TLS ClientHello to avoid JA3 fingerprinting."""
-        ciphers = list(cls.TLS_CIPHER_SUITES)
-        if random.random() < 0.3:
-            ciphers[-5:] = random.sample(ciphers[-5:], len(ciphers[-5:]))
+    async def _read_exactly(
+        cls, reader: asyncio.StreamReader, size: int, deadline: float
+    ) -> bytes:
+        loop = asyncio.get_running_loop()
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            msg = "Ping deadline exceeded"
+            raise TimeoutError(msg)
+        return await asyncio.wait_for(reader.readexactly(size), timeout=remaining)
 
-        extensions = b""
-
-        if server_name and not cls._is_ip(server_name):
-            try:
-                name = server_name.encode("idna")
-            except UnicodeError:
-                name = server_name.encode("ascii", "ignore")
-
-            if name:
-                server_name_entry = struct.pack("!BH", 0, len(name)) + name
-                server_name_list = (
-                    struct.pack("!H", len(server_name_entry)) + server_name_entry
-                )
-                extensions += (
-                    struct.pack("!HH", 0x0000, len(server_name_list)) + server_name_list
-                )
-
-        if random.random() < 0.5:
-            grease_ext = struct.pack("!HH", random.randint(0x0A0A, 0xFAFA), 0)
-            extensions += grease_ext
-
-        random_bytes = os.urandom(32)
-
-        cipher_bytes = b"".join(struct.pack("!H", cipher) for cipher in ciphers)
-        cipher_suites = struct.pack("!H", len(cipher_bytes)) + cipher_bytes
-
-        client_hello = (
-            b"\x03\x03"
-            + random_bytes
-            + b"\x00"
-            + cipher_suites
-            + b"\x01\x00"
-            + struct.pack("!H", len(extensions))
-            + extensions
-        )
-
-        handshake = b"\x01" + struct.pack("!I", len(client_hello))[1:] + client_hello
-
-        tls_version = random.choice([b"\x03\x01", b"\x03\x03"])
-        return b"\x16" + tls_version + struct.pack("!H", len(handshake)) + handshake
+    @classmethod
+    def _is_respq(cls, payload: bytes) -> bool:
+        if len(payload) < 24 or payload[20:24] != cls.RES_PQ:
+            return False
+        return struct.unpack("<i", payload[16:20])[0] == len(payload) - 20
 
     @classmethod
     async def _tcp_check(
-        cls,
-        server: str,
-        port: int,
-        *,
-        time_limit: float | None = None,
-        connect_host: str | None = None,
+        cls, host: str, port: int, *, time_limit: float | None = None
     ) -> tuple[bool, int | None]:
-        """Basic TCP connectivity check."""
         loop = asyncio.get_running_loop()
         deadline = cls._deadline(time_limit)
         writer = None
-
         try:
             remaining = deadline - loop.time()
             if remaining <= 0:
                 return False, None
-
             start = loop.time()
-
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(connect_host or server, port),
-                timeout=remaining,
+            _reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), timeout=remaining
             )
-
         except _NETWORK_ERRORS:
             return False, None
         else:
-            ping_ms = int((loop.time() - start) * 1000)
-            return True, ping_ms
+            return True, int((loop.time() - start) * 1000)
         finally:
             await cls._close_writer(writer)
 
     @classmethod
     def _normalize_secret(cls, secret: str | None) -> str | None:
-        """Normalize secret format."""
+        """Normalize a raw secret or a proxy link into lowercase hex."""
         if secret is None:
             return None
-
         value = str(secret).strip()
         if not value:
             return None
-
         if "secret=" in value or "://" in value:
             try:
                 parsed = urlparse(value if "://" in value else f"https://{value}")
                 query = parse_qs(parsed.query)
-                if "secret" in query and query["secret"]:
+                if query.get("secret"):
                     value = query["secret"][0]
-            except Exception:
+            except ValueError:
                 pass
-
-        value = value.strip().lower()
-        value = value.removeprefix("0x")
-
-        value = "".join(value.split())
-        if not value:
+        value = "".join(value.strip().lower().removeprefix("0x").split())
+        if (
+            not value
+            or len(value) % 2
+            or any(c not in "0123456789abcdef" for c in value)
+        ):
             return None
-
-        if all(c in "0123456789abcdef" for c in value):
-            return value
-
-        filtered = "".join(c for c in value if c in "0123456789abcdef")
-        if filtered.startswith(("dd", "ee")) and len(filtered) >= 34:
-            return filtered
-
         return value
 
     @classmethod
-    def _detect_mode(cls, secret: str | None) -> ProxyMode:
-        """Detect proxy mode from secret prefix."""
-        if not secret:
-            return ProxyMode.DEFAULT
-
-        secret = secret.lower()
-        if secret.startswith("ee"):
+    def _detect_mode(cls, secret: str) -> ProxyMode:
+        if secret.startswith("ee") and len(secret) >= 36:
             return ProxyMode.FAKE_TLS
-        if secret.startswith("dd"):
+        if secret.startswith("dd") and len(secret) == 34:
             return ProxyMode.OBFUSCATED
-
         return ProxyMode.DEFAULT
 
     @classmethod
-    def _extract_tls_domain(cls, secret: str | None) -> str | None:
-        """Extract SNI domain from fake-tls secret."""
-        secret = cls._normalize_secret(secret)
-        if not secret or not secret.lower().startswith("ee"):
-            return None
-
-        rest = secret[2:]
-        candidates = []
-
-        if len(rest) > 32:
-            candidates.append(rest[32:])
-        candidates.append(rest)
-
-        for candidate in candidates:
-            if not candidate:
-                continue
-
-            try:
-                raw = bytes.fromhex(candidate)
-            except ValueError:
-                continue
-
-            for encoding in ("utf-8", "latin-1"):
-                try:
-                    domain = raw.decode(encoding).strip("\x00 \t\r\n")
-                except UnicodeDecodeError:
-                    continue
-
-                if cls._looks_like_host(domain):
-                    return domain
-
-        return None
-
-    @classmethod
-    def _looks_like_host(cls, value: str) -> bool:
-        """Validate domain/IP format."""
-        if not value or len(value) < 3:
-            return False
-
-        if not value.isprintable() or any(ch.isspace() for ch in value):
-            return False
-
-        try:
-            ipaddress.ip_address(value)
-        except ValueError:
-            pass
-        else:
-            return True
-
-        lowered = value.lower().strip(".")
-        if "." not in lowered:
-            return False
-
-        return all(ch.isalnum() or ch in ".-_" for ch in lowered)
-
-    @classmethod
-    def _is_ip(cls, value: str) -> bool:
-        try:
-            ipaddress.ip_address(value)
-        except ValueError:
-            return False
-        else:
-            return True
+    def _secret_key(cls, secret: str, mode: ProxyMode) -> bytes:
+        if mode == ProxyMode.OBFUSCATED:
+            return bytes.fromhex(secret[2:34])
+        return bytes.fromhex(secret[:32])
 
     @classmethod
     def _deadline(cls, timeout: float | None) -> float:
@@ -677,10 +431,11 @@ class PingChecker:
     async def _close_writer(cls, writer: asyncio.StreamWriter | None) -> None:
         if writer is None:
             return
-
-        with contextlib.suppress(Exception):
+        try:
             writer.close()
             await writer.wait_closed()
+        except Exception:
+            pass
 
     @classmethod
     def _protocol_success(cls, ping_ms: int | None) -> PingResult:
@@ -701,6 +456,16 @@ class PingChecker:
             dns_ok=False,
             is_fallback=True,
             tcp_ping_ms=ping_ms,
+        )
+
+    @classmethod
+    def _failed(cls) -> PingResult:
+        return PingResult(
+            ping_ms=None,
+            status=PingStatus.FAILED,
+            tcp_ok=False,
+            dns_ok=False,
+            is_fallback=False,
         )
 
     @classmethod

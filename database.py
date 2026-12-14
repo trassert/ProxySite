@@ -79,6 +79,9 @@ class Database:
                 dns_ok INTEGER DEFAULT 0,
                 is_fallback INTEGER DEFAULT 0,
                 pinned INTEGER DEFAULT 0,
+                sponsor_ok INTEGER,
+                sponsor_title TEXT,
+                sponsor_checked_at TEXT,
                 failed_since TEXT,
                 created_at TEXT NOT NULL,
                 last_checked TEXT,
@@ -117,6 +120,9 @@ class Database:
             "tcp_ping_ms": "ALTER TABLE proxies ADD COLUMN tcp_ping_ms INTEGER",
             "failed_since": "ALTER TABLE proxies ADD COLUMN failed_since TEXT",
             "pinned": "ALTER TABLE proxies ADD COLUMN pinned INTEGER DEFAULT 0",
+            "sponsor_ok": "ALTER TABLE proxies ADD COLUMN sponsor_ok INTEGER",
+            "sponsor_title": "ALTER TABLE proxies ADD COLUMN sponsor_title TEXT",
+            "sponsor_checked_at": "ALTER TABLE proxies ADD COLUMN sponsor_checked_at TEXT",
         }
         for column, statement in migrations.items():
             if column not in cols:
@@ -152,6 +158,8 @@ class Database:
             dns_ok=bool(row["dns_ok"]),
             is_fallback=bool(row["is_fallback"]),
             pinned=bool(row["pinned"]),
+            sponsor_ok=None if row["sponsor_ok"] is None else bool(row["sponsor_ok"]),
+            sponsor_title=row["sponsor_title"],
             tcp_ping_ms=row["tcp_ping_ms"],
             failed_since=datetime.fromisoformat(row["failed_since"])
             if row["failed_since"]
@@ -256,6 +264,31 @@ class Database:
                 params,
             )
             return cursor.rowcount
+
+    async def update_sponsor(
+        self, proxy_id: int, sponsor_ok: bool | None, sponsor_title: str | None
+    ) -> None:
+        """Store the detected sponsor-channel state of a proxy.
+
+        ``sponsor_ok=None`` marks the check as attempted without discarding a
+        previously detected state.
+        """
+        now = datetime.utcnow().isoformat()
+        if sponsor_ok is None:
+            await self.conn.execute(
+                "UPDATE proxies SET sponsor_checked_at = ? WHERE id = ?",
+                (now, proxy_id),
+            )
+        else:
+            await self.conn.execute(
+                """
+                UPDATE proxies
+                SET sponsor_ok = ?, sponsor_title = ?, sponsor_checked_at = ?
+                WHERE id = ?
+                """,
+                (int(sponsor_ok), sponsor_title, now, proxy_id),
+            )
+        await self.conn.commit()
 
     async def get_proxy(self, proxy_id: int) -> ProxyInDB | None:
         """Get single proxy by ID."""
@@ -509,6 +542,27 @@ class Database:
             if stats_row and stats_row["last_cleanup"]
             else None,
         }
+
+    async def get_all_for_sponsor(
+        self, interval_seconds: int | None = None
+    ) -> list[tuple[int, str, int, str]]:
+        """Get proxies whose sponsor state is unknown or outdated."""
+        if interval_seconds is None:
+            interval_seconds = config.sponsor.interval_seconds
+        cutoff = (datetime.utcnow() - timedelta(seconds=interval_seconds)).isoformat()
+        cursor = await self.conn.execute(
+            """
+            SELECT id, server, port, secret FROM proxies
+            WHERE COALESCE(proxy_type, 'mtproto') != 'web'
+              AND ping_status IN ('ok', 'warning')
+              AND (sponsor_checked_at IS NULL OR sponsor_checked_at < ?)
+            ORDER BY sponsor_checked_at IS NOT NULL, sponsor_checked_at
+            LIMIT ?
+            """,
+            (cutoff, config.sponsor.batch_size),
+        )
+        rows = await cursor.fetchall()
+        return [(row["id"], row["server"], row["port"], row["secret"]) for row in rows]
 
     async def get_all_for_ping(
         self, skip_failed_hours: int | None = None

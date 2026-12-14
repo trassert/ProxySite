@@ -42,6 +42,14 @@ ping:
   timeout_seconds: 5.0
   ok_threshold_ms: 500
 
+sponsor:
+  enabled: false
+  interval_seconds: 1800
+  poll_seconds: 60
+  batch_size: 20
+  concurrency: 2
+  timeout_seconds: 15.0
+
 rate_limit:
   enabled: true
   window_seconds: 60

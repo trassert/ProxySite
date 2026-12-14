@@ -42,10 +42,12 @@ from parser import ProxyLinkParser
 from performance import RateLimiter, cache_store
 from ping import PingChecker
 from security import BlockedHostError, ensure_public_host
+from sponsor import SponsorChecker
 from telethon_client import TelegramProxyListener
 
 cleanup_task: asyncio.Task | None = None
 ping_task: asyncio.Task | None = None
+sponsor_task: asyncio.Task | None = None
 
 
 async def cleanup_worker() -> None:
@@ -92,6 +94,41 @@ async def _check_single_proxy(proxy_id, server, port, secret, proxy_type):
         tcp_ping_ms=result.tcp_ping_ms,
     )
     return result
+
+
+async def _check_single_sponsor(proxy_id, server, port, secret):
+    """Detect the sponsor channel of one proxy and store it."""
+    result = await SponsorChecker.check(server, port, secret)
+    await db.update_sponsor(
+        proxy_id,
+        result.ok if result else None,
+        result.title if result else None,
+    )
+    return result
+
+
+async def sponsor_worker() -> None:
+    """Background worker that detects sponsor channels through proxies."""
+    while True:
+        try:
+            if SponsorChecker.available():
+                proxies = await db.get_all_for_sponsor()
+                semaphore = asyncio.Semaphore(config.sponsor.concurrency)
+
+                async def check(proxy):
+                    async with semaphore:
+                        return await _check_single_sponsor(*proxy)
+
+                results = await asyncio.gather(*(check(p) for p in proxies))
+                checked = sum(result is not None for result in results)
+                if checked:
+                    logger.info(
+                        "Sponsor check: {count} proxy(ies) updated", count=checked
+                    )
+                    cache_store.invalidate()
+        except Exception as exc:
+            logger.exception("Sponsor worker failed: {error}", error=exc)
+        await asyncio.sleep(config.sponsor.poll_seconds)
 
 
 async def ping_worker() -> None:
@@ -144,11 +181,14 @@ async def ping_worker() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Application lifespan: startup and shutdown."""
-    global cleanup_task, ping_task
+    global cleanup_task, ping_task, sponsor_task
 
     await db.connect()
     cleanup_task = asyncio.create_task(cleanup_worker())
     ping_task = asyncio.create_task(ping_worker())
+    sponsor_task = asyncio.create_task(sponsor_worker())
+    if not SponsorChecker.available():
+        logger.info("Sponsor detection is disabled or has no authorized session")
 
     if config.telegram.enabled:
         await TelegramProxyListener.start()
@@ -161,6 +201,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         cleanup_task.cancel()
     if ping_task:
         ping_task.cancel()
+    if sponsor_task:
+        sponsor_task.cancel()
     if config.telegram.enabled:
         await TelegramProxyListener.stop()
     await db.close()

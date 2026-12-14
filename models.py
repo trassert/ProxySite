@@ -107,6 +107,8 @@ class ProxyInDB(ProxyBase):
     dns_ok: bool = False
     is_fallback: bool = False
     pinned: bool = False
+    sponsor_ok: bool | None = None
+    sponsor_title: str | None = None
     failed_since: datetime | None = None
     created_at: datetime
     last_checked: datetime | None = None
