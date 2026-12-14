@@ -16,6 +16,7 @@ dependencies = [
     "sycm>=0.1.1",
     "telethon>=1.44.0",
     "python-socks>=3.2.2",
+    "cryptg>=0.6.1",
 ]
 
 [tool.ruff]
