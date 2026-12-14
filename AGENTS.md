@@ -51,7 +51,7 @@ some_magic_value: 10
 ```python
 from . import config
 
-print(config.cfg.some_magic_value)
+print(config.config.some_magic_value)
 ```
 
 ### After changes:
