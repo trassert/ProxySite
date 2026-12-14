@@ -30,7 +30,7 @@ logging:
 
 workers:
   cleanup_interval_seconds: 1800
-  ping_interval_seconds: 600
+  ping_interval_seconds: 1200
   ping_delay_seconds: 0.5
   min_dislikes: 5
   failed_days: 2
@@ -45,7 +45,7 @@ ping:
 sponsor:
   enabled: false
   refresh_interval_seconds: 604800
-  check_interval_seconds: 300
+  check_interval_seconds: 600
   checks_per_poll: 1
   ping_max_age_seconds: 1800
   timeout_seconds: 15.0
