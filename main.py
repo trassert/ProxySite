@@ -115,11 +115,10 @@ async def sponsor_worker() -> None:
                 checked = 0
                 for proxy in proxies:
                     result = await _check_single_sponsor(*proxy)
+                    if result:
+                        logger.info(f"Sponsor: {proxy[1]} checked")
                     checked += result is not None
                 if checked:
-                    logger.info(
-                        "Sponsor check: {count} proxy(ies) updated", count=checked
-                    )
                     cache_store.invalidate()
         except Exception as exc:
             logger.exception("Sponsor worker failed: {error}", error=exc)
