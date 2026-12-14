@@ -16,6 +16,7 @@ from database import db
 from models import PingStatus
 from parser import ProxyLinkParser
 from ping import PingChecker
+from telegram_crypto import TelegramCryptoGuard
 
 
 class TelegramProxyListener:
@@ -38,6 +39,7 @@ class TelegramProxyListener:
             msg = config.messages.telegram_credentials_required
             raise RuntimeError(msg)
 
+        TelegramCryptoGuard.install()
         session_dir = Path(config.telegram.session_dir)
         await asyncio.to_thread(session_dir.mkdir, parents=True, exist_ok=True)
         session_file = session_dir / f"{config.telegram.session_name}.session"

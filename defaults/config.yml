@@ -85,6 +85,7 @@ telegram:
   api_hash: ""
   session_name: proxyhub
   session_dir: ".session"
+  aes_block_size: 16
   channels:
     - telemtrs
     - telemt_free_proxy
@@ -103,6 +104,7 @@ messages:
   rate_limit_exceeded: "Too many requests"
   invalid_proxy_link: "Invalid proxy link"
   telegram_credentials_required: "Telegram api_id/api_hash must be set in config.yml"
+  invalid_mtproto_ciphertext: "Telegram sent malformed MTProto ciphertext"
   invalid_server: "Invalid server hostname or IP"
   invalid_secret: "Secret must be an even number of hex characters (32+ digits)."
   host_blocked: "Host resolves to a private or reserved address"

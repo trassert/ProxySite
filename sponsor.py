@@ -26,6 +26,7 @@ from telethon.tl.types import PeerChannel
 from config import config
 from fake_tls import ConnectionTcpMTProxyFakeTLS
 from security import BlockedHostError, resolve_public_host
+from telegram_crypto import TelegramCryptoGuard
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,7 @@ class SponsorChecker:
 
     @classmethod
     async def _probe(cls, host: str, port: int, secret: str) -> SponsorResult | None:
+        TelegramCryptoGuard.install()
         client = TelegramClient(
             cls._session(),
             config.telegram.api_id,
