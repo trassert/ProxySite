@@ -33,13 +33,16 @@ A port that only accepts TCP connections is reported as a WARNING fallback, neve
 
 ### Sponsor-channel detection
 
-Telegram reports a sponsored channel through `help.getPromoData` to an authorized user account connected through the proxy. When enabled, the sponsor worker reuses the scraper session to probe proxies and stores `Sponsor channel: Yes/No` on each card.
+Telegram reports a sponsored channel through `help.getPromoData` to an authorized user account connected through the proxy. When enabled, the sponsor worker reuses the scraper session to probe proxies and shows the channel name or `No` on each card.
 
 The feature is opt-in and requires `api_id`/`api_hash` plus a session created with `uv run gensession.py`:
 
 ```yaml
 sponsor:
   enabled: true
+  check_interval_seconds: 300
+  checks_per_poll: 1
+  refresh_interval_seconds: 2592000
 ```
 
 Proxies that cannot be checked show no badge. Traffic of the configured user account passes through the probed proxies.
@@ -53,8 +56,9 @@ Proxies that cannot be checked show no badge. Traffic of the configured user acc
 - Skips recently failed proxies (2 hour cooldown) to reduce load
 
 #### Sponsor Worker
-- Polls every minute for proxies whose sponsor state is unknown or older than 30 minutes
-- Detects sponsored channels through each proxy using the authorized user session
+- Checks one proxy every five minutes by default and rechecks each proxy monthly
+- Only uses recently verified MTProto proxies; skips TCP-only fallbacks
+- Detects sponsored channels through the authorized user session
 - Disabled unless `sponsor.enabled` is `true` and a session exists
 
 #### Cleanup Worker

@@ -113,14 +113,10 @@ async def sponsor_worker() -> None:
         try:
             if SponsorChecker.available():
                 proxies = await db.get_all_for_sponsor()
-                semaphore = asyncio.Semaphore(config.sponsor.concurrency)
-
-                async def check(proxy):
-                    async with semaphore:
-                        return await _check_single_sponsor(*proxy)
-
-                results = await asyncio.gather(*(check(p) for p in proxies))
-                checked = sum(result is not None for result in results)
+                checked = 0
+                for proxy in proxies:
+                    result = await _check_single_sponsor(*proxy)
+                    checked += result is not None
                 if checked:
                     logger.info(
                         "Sponsor check: {count} proxy(ies) updated", count=checked
@@ -128,7 +124,7 @@ async def sponsor_worker() -> None:
                     cache_store.invalidate()
         except Exception as exc:
             logger.exception("Sponsor worker failed: {error}", error=exc)
-        await asyncio.sleep(config.sponsor.poll_seconds)
+        await asyncio.sleep(config.sponsor.check_interval_seconds)
 
 
 async def ping_worker() -> None:

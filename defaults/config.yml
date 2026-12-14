@@ -44,10 +44,10 @@ ping:
 
 sponsor:
   enabled: false
-  interval_seconds: 1800
-  poll_seconds: 60
-  batch_size: 20
-  concurrency: 2
+  refresh_interval_seconds: 2592000
+  check_interval_seconds: 300
+  checks_per_poll: 1
+  ping_max_age_seconds: 1800
   timeout_seconds: 15.0
 
 rate_limit:

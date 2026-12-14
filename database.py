@@ -546,20 +546,26 @@ class Database:
     async def get_all_for_sponsor(
         self, interval_seconds: int | None = None
     ) -> list[tuple[int, str, int, str]]:
-        """Get proxies whose sponsor state is unknown or outdated."""
+        """Get verified proxies whose sponsor state is unknown or outdated."""
         if interval_seconds is None:
-            interval_seconds = config.sponsor.interval_seconds
-        cutoff = (datetime.utcnow() - timedelta(seconds=interval_seconds)).isoformat()
+            interval_seconds = config.sponsor.refresh_interval_seconds
+        now = datetime.utcnow()
+        sponsor_cutoff = (now - timedelta(seconds=interval_seconds)).isoformat()
+        ping_cutoff = (
+            now - timedelta(seconds=config.sponsor.ping_max_age_seconds)
+        ).isoformat()
         cursor = await self.conn.execute(
             """
             SELECT id, server, port, secret FROM proxies
             WHERE COALESCE(proxy_type, 'mtproto') != 'web'
-              AND ping_status IN ('ok', 'warning')
+              AND ping_status = 'ok'
+              AND COALESCE(is_fallback, 0) = 0
+              AND last_checked >= ?
               AND (sponsor_checked_at IS NULL OR sponsor_checked_at < ?)
             ORDER BY sponsor_checked_at IS NOT NULL, sponsor_checked_at
             LIMIT ?
             """,
-            (cutoff, config.sponsor.batch_size),
+            (ping_cutoff, sponsor_cutoff, config.sponsor.checks_per_poll),
         )
         rows = await cursor.fetchall()
         return [(row["id"], row["server"], row["port"], row["secret"]) for row in rows]

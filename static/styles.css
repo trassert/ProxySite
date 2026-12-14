@@ -289,6 +289,7 @@ html.dark .theme-toggle .icon-moon { display: none; }
 .proxy-note { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); }
 .sponsor-badge {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 10px;
+  max-width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium);
 }
