@@ -104,7 +104,7 @@ messages:
   rate_limit_exceeded: "Too many requests"
   invalid_proxy_link: "Invalid proxy link"
   telegram_credentials_required: "Telegram api_id/api_hash must be set in config.yml"
-  invalid_mtproto_ciphertext: "Telegram sent malformed MTProto ciphertext"
+  invalid_mtproto_ciphertext: "Malformed Telegram MTProto ciphertext ({size} bytes)"
   invalid_server: "Invalid server hostname or IP"
   invalid_secret: "Secret must be an even number of hex characters (32+ digits)."
   host_blocked: "Host resolves to a private or reserved address"

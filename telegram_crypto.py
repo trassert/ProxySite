@@ -1,7 +1,6 @@
 """Defensive guards for Telethon's native cryptographic backend."""
 
 from telethon.crypto import AES
-from telethon.errors import SecurityError
 
 from config import config
 
@@ -22,7 +21,10 @@ class TelegramCryptoGuard:
 
         def guarded_decrypt_ige(cipher_text: bytes, key: bytes, iv: bytes) -> bytes:
             if len(cipher_text) % config.telegram.aes_block_size:
-                raise SecurityError(config.messages.invalid_mtproto_ciphertext)
+                message = config.messages.invalid_mtproto_ciphertext.format(
+                    size=len(cipher_text)
+                )
+                raise ConnectionError(message)
             return decrypt_ige(cipher_text, key, iv)
 
         AES.decrypt_ige = staticmethod(guarded_decrypt_ige)
