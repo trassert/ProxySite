@@ -137,9 +137,6 @@ html.dark {
   --md-sys-elevation-4: 0 8px 28px rgba(0, 0, 0, 0.5), 0 4px 8px rgba(0, 0, 0, 0.34);
 }
 
-/* ============================================
-   2. Base & Layout
-   ============================================ */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-size: 16px; scroll-behavior: smooth; }
 body {
@@ -160,9 +157,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .app-container { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
 @media (min-width: 600px) { .app-container { padding: 32px 24px 64px; } }
 
-/* ============================================
-   3. Header
-   ============================================ */
 .app-header { display: flex; flex-direction: column; align-items: center; position: relative; margin-bottom: 24px; padding-top: 8px; }
 .header-content { text-align: center; }
 .app-title { font: var(--md-sys-typescale-display-medium); color: var(--md-sys-color-primary); letter-spacing: -0.02em; line-height: 1.05; margin-bottom: 10px; }
@@ -196,9 +190,6 @@ html.dark .theme-toggle .icon-moon { display: none; }
 }
 .repo-banner a { color: inherit; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 
-/* ============================================
-   4. Stats & Controls
-   ============================================ */
 .stats-bar { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-bottom: 24px; }
 .stat-chip {
   display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px;
@@ -237,9 +228,6 @@ html.dark .theme-toggle .icon-moon { display: none; }
 .filter-btn.active[data-filter="warn"] { background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container); }
 .filter-btn.active[data-filter="down"] { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
 
-/* ============================================
-   5. Buttons (MD3 State Layers)
-   ============================================ */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 10px 24px;
   border: none; border-radius: var(--md-sys-shape-corner-full); font: var(--md-sys-typescale-label-large); cursor: pointer;
@@ -267,9 +255,6 @@ html.dark .theme-toggle .icon-moon { display: none; }
 .btn-text { background: transparent; color: var(--md-sys-color-primary); }
 .btn-text:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
 
-/* ============================================
-   6. Cards & Proxy List
-   ============================================ */
 .proxy-list { display: flex; flex-direction: column; gap: 16px; }
 .proxy-card {
   background: var(--md-sys-color-surface-container-low); border-radius: var(--md-sys-shape-corner-extra-large);
@@ -308,7 +293,6 @@ html.dark .theme-toggle .icon-moon { display: none; }
   padding: 8px 12px; border-radius: var(--md-sys-shape-corner-medium); word-break: break-all; margin-bottom: 16px;
 }
 
-/* Исправленный layout действий: flex вместо grid для естественного переноса */
 .proxy-actions {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
 }
@@ -371,9 +355,6 @@ html.dark .theme-toggle .icon-moon { display: none; }
 .link-btn:hover { background: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 8%, var(--md-sys-color-secondary-container)); }
 .link-btn:active { transform: scale(0.97); }
 
-/* ============================================
-   7. Forms & Dialogs
-   ============================================ */
 .form-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .form-field { flex: 1; min-width: 200px; }
 .form-field.full { flex: 100%; min-width: 100%; }
@@ -477,9 +458,6 @@ html.dark .snackbar { background: var(--md-sys-color-surface-container-highest);
 html:not(.dark) .snackbar { background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); }
 .snackbar.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
-/* ============================================
-   8. Animations & Responsive
-   ============================================ */
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 .proxy-card:nth-child(1) { animation-delay: 0ms; }
 .proxy-card:nth-child(2) { animation-delay: 50ms; }

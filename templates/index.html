@@ -34,7 +34,6 @@
   </head>
   <body>
     <div class="app-container">
-      <!-- Header -->
       <header class="app-header">
         <div class="header-controls">
           <button
@@ -70,12 +69,10 @@
         </div>
       </header>
 
-      <!-- Top Banner -->
       <div class="repo-banner">
         {{ t.repo_banner | safe }}
       </div>
 
-      <!-- Stats Bar -->
       <div class="stats-bar">
         <div class="stat-chip">
           <svg class="icon" viewBox="0 0 24 24">
@@ -113,7 +110,6 @@
         {% endif %}
       </div>
 
-      <!-- Add Proxy Button -->
       <div class="cta-wrapper">
         <button class="btn btn-filled btn-hero" onclick="openDialog('add-dialog')">
           <svg class="icon" viewBox="0 0 24 24">
@@ -123,7 +119,6 @@
         </button>
       </div>
 
-      <!-- Controls Bar -->
       <div class="controls-bar">
         <div class="segmented-buttons filter-buttons">
             <button
@@ -197,7 +192,6 @@
         </div>
       </div>
 
-      <!-- Proxy List -->
       {% if proxies %}
       <div class="proxy-list">
         {% for proxy in proxies %}
@@ -394,12 +388,10 @@
       {% endif %}
     </div>
 
-    <!-- Add Proxy Dialog -->
     <div id="add-dialog" class="dialog-backdrop">
       <div class="dialog">
         <h2 class="dialog-title">{{ t.add_dialog.title }}</h2>
 
-        <!-- Tab buttons -->
         <div class="dialog-tabs">
           <button
             type="button"
@@ -419,7 +411,6 @@
           </button>
         </div>
 
-        <!-- Links Panel -->
         <div id="links-tab" class="form-panel">
           <div class="form-field full">
             <div class="text-field">
@@ -434,7 +425,6 @@
           </div>
         </div>
 
-        <!-- Manual Panel -->
         <div id="manual-tab" class="form-panel hidden">
           <div class="form-row">
             <div class="form-field full proxy-type-field">
@@ -514,7 +504,6 @@
       </div>
     </div>
 
-    <!-- QR Code Dialog -->
     <div id="qr-dialog" class="dialog-backdrop">
       <div class="dialog qr-dialog">
         <h2 class="dialog-title">{{ t.qr_dialog.title }}</h2>
@@ -536,7 +525,6 @@
       </div>
     </div>
 
-    <!-- Language Dialog -->
     <div id="lang-dialog" class="dialog-backdrop">
       <div class="dialog lang-dialog">
         <h2 class="dialog-title">{{ t.lang_dialog.title }}</h2>

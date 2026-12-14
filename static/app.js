@@ -48,9 +48,6 @@ function updateProxyAddressMasks() {
   });
 }
 
-// ============================================
-// Language Switcher
-// ============================================
 
 function openLangDialog() {
   document.getElementById("lang-dialog").classList.add("open");
@@ -64,7 +61,6 @@ async function setLang(lang) {
     });
     const data = await response.json();
     if (data.success) {
-      // Update active state in dialog
       document.querySelectorAll(".lang-option").forEach((btn) => {
         const isActive = btn.dataset.lang === lang;
         btn.classList.toggle("active", isActive);
@@ -77,7 +73,6 @@ async function setLang(lang) {
           );
         }
       });
-      // Reload page to apply new language
       setTimeout(() => location.reload(), 100);
     }
   } catch (error) {
@@ -86,9 +81,6 @@ async function setLang(lang) {
   }
 }
 
-// ============================================
-// Theme Toggle
-// ============================================
 
 function toggleTheme() {
   const html = document.documentElement;
@@ -103,9 +95,6 @@ function toggleTheme() {
   }
 }
 
-// ============================================
-// Snackbar
-// ============================================
 
 function t(key, fallback = key) {
   if (!window.translations) return fallback;
@@ -123,10 +112,8 @@ let snackbarActive = false;
 const SNACKBAR_MAX_QUEUE = 15;
 
 function showSnackbar(message, duration = 2000) {
-  // Try to translate if message matches a known key path, otherwise use as raw string
   const translatedMessage = t(message, message);
   
-  // Skip duplicate already queued or currently showing
   for (let i = 0; i < snackbarQueue.length; i++) {
     if (snackbarQueue[i].message === translatedMessage) return;
   }
@@ -135,7 +122,6 @@ function showSnackbar(message, duration = 2000) {
     if (shown && shown.textContent === translatedMessage) return;
   }
 
-  // Trim excess queue
   if (snackbarQueue.length >= SNACKBAR_MAX_QUEUE) {
     snackbarQueue.splice(0, snackbarQueue.length - SNACKBAR_MAX_QUEUE + 1);
   }
@@ -167,9 +153,6 @@ function showSnackbar(message, duration = 2000) {
   }, item.duration);
 }
 
-// ============================================
-// Voting
-// ============================================
 
 async function vote(proxyId, voteType) {
   const btn = document.querySelector(
@@ -194,7 +177,6 @@ async function vote(proxyId, voteType) {
     const data = await response.json();
 
     if (response.ok) {
-      // Update counts
       const card = btn.closest(".proxy-card");
       const likeBtn = card.querySelector('[data-vote="like"]');
       const dislikeBtn = card.querySelector('[data-vote="dislike"]');
@@ -202,7 +184,6 @@ async function vote(proxyId, voteType) {
       likeBtn.querySelector(".count").textContent = data.likes;
       dislikeBtn.querySelector(".count").textContent = data.dislikes;
 
-      // Reflect the resulting vote state (clicking again removes the vote)
       likeBtn.classList.toggle("active", data.vote === "like");
       dislikeBtn.classList.toggle("active", data.vote === "dislike");
 
@@ -214,7 +195,6 @@ async function vote(proxyId, voteType) {
         showSnackbar("snackbars.vote_removed");
       }
 
-      // Re-sort by likes immediately - move card to its new position
       const currentSort =
         new URLSearchParams(window.location.search).get("sort") || "likes";
       if (
@@ -235,9 +215,6 @@ async function vote(proxyId, voteType) {
   }
 }
 
-// ============================================
-// Copy to clipboard
-// ============================================
 
 async function copyLink(link, element) {
   try {
@@ -246,7 +223,6 @@ async function copyLink(link, element) {
     setTimeout(() => element.classList.remove("copy-success"), 300);
     showSnackbar("Link copied!");
   } catch (error) {
-    // Fallback for browsers without the Clipboard API
     const textarea = document.createElement("textarea");
     textarea.value = link;
     textarea.style.position = "fixed";
@@ -271,9 +247,6 @@ function openTelegramLink(link, event) {
   window.location.href = link;
 }
 
-// ============================================
-// Sorting
-// ============================================
 
 function sortBy(sort) {
   const url = new URL(window.location);
@@ -295,9 +268,6 @@ function toggleFilter(category, button) {
   window.location.href = url.toString();
 }
 
-// ============================================
-// Dialog
-// ============================================
 
 function openDialog(dialogId) {
   const backdrop = document.getElementById(dialogId);
@@ -315,7 +285,6 @@ function closeDialog(dialogId) {
   }
 }
 
-// Close on backdrop click
 document.addEventListener("click", (e) => {
   if (e.target.classList.contains("dialog-backdrop")) {
     e.target.classList.remove("open");
@@ -323,7 +292,6 @@ document.addEventListener("click", (e) => {
   }
 });
 
-// Close on escape
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     const openBackdrop = document.querySelector(".dialog-backdrop.open");
@@ -334,19 +302,14 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// ============================================
-// Form handling
-// ============================================
 
 function switchTab(tabId) {
-  // Update active tab button
   const tabs = document.querySelectorAll(".form-tab");
   tabs.forEach((tab) => {
     const isActive = tab.dataset.tab === tabId;
     tab.classList.toggle("active", isActive);
   });
 
-  // Show/hide panels - explicitly set display
   const panels = document.querySelectorAll(".form-panel");
   panels.forEach((panel) => {
     if (panel.id === tabId) {
@@ -367,9 +330,6 @@ function toggleProxyType() {
   port.disabled = type === "web";
 }
 
-// ============================================
-// Load user votes on page load
-// ============================================
 
 async function loadUserVotes() {
   try {
@@ -389,18 +349,11 @@ async function loadUserVotes() {
   }
 }
 
-// Load votes when page loads
 document.addEventListener("DOMContentLoaded", loadUserVotes);
 document.addEventListener("DOMContentLoaded", updateProxyAddressMasks);
 window.addEventListener("resize", updateProxyAddressMasks);
 
-// ============================================
-// Trigger ping check
-// ============================================
 
-// ============================================
-// Form submission for adding proxies
-// ============================================
 
 async function submitAddProxy() {
   const tabId = getActiveTab();
@@ -505,7 +458,6 @@ async function submitAddProxy() {
     }
 
     if (result.added > 0) {
-      // Clear form - use value property not attribute
       const serverInput = document.getElementById("proxy-server");
       const portInput = document.getElementById("proxy-port");
       const secretInput = document.getElementById("proxy-secret");
@@ -516,7 +468,6 @@ async function submitAddProxy() {
       if (secretInput) secretInput.value = "";
       if (noteInput) noteInput.value = "";
       if (linksInput) linksInput.value = "";
-      // Reload list
       setTimeout(() => location.reload(), 500);
     } else if (result.duplicates > 0 && !result.results?.length) {
       showSnackbar(`${result.duplicates} proxy/proxies already exist`);
@@ -602,7 +553,6 @@ async function checkPing(proxyId) {
     const response = await fetch(`./api/ping/${proxyId}`, { method: "POST" });
     const data = await response.json();
 
-    // Determine badge class based on status and fallback
     let badgeClass = data.status;
     if (data.is_fallback) {
       badgeClass = "fallback";
@@ -617,10 +567,8 @@ async function checkPing(proxyId) {
       ${statusText}
     `;
 
-    // Update stats bar
     await updateStats();
 
-    // Smart re-sort: only refresh if position actually changed
     const currentSort =
       new URLSearchParams(window.location.search).get("sort") || "likes";
     if (currentSort === "ping") {
@@ -643,45 +591,35 @@ async function checkPing(proxyId) {
  */
 async function updateProxyIfPositionChanged(proxyId) {
   try {
-    // Get current position of proxy in the list
     const oldPosition = Array.from(
       document.querySelectorAll(".proxy-card"),
     ).findIndex((card) => parseInt(card.dataset.proxyId) === proxyId);
 
     if (oldPosition === -1) return;
 
-    // Fetch new sorted list
     const response = await fetch(`./api/proxies?sort=ping&limit=100`);
     const data = await response.json();
 
-    // Find new position of proxy in the new list
     const newPosition = data.proxies.findIndex((p) => p.id === proxyId);
 
-    // If position hasn't changed, don't refresh
     if (oldPosition === newPosition) {
       showSnackbar("Ping updated");
       return;
     }
 
-    // If position changed, refresh list
     await refreshProxyList("ping");
   } catch (error) {
     console.error("Failed to check position change:", error);
-    // Fallback: refresh anyway
     await refreshProxyList("ping");
   }
 }
 
-// ============================================
-// QR Code
-// ============================================
 
 async function updateStats() {
   try {
     const response = await fetch("./api/stats");
     const data = await response.json();
 
-    // Update stat chips
     const statChips = document.querySelectorAll(".stat-chip");
     statChips.forEach((chip) => {
       const valueSpan = chip.querySelector(".value");
@@ -712,17 +650,14 @@ async function refreshProxyList(sortBy = "likes") {
     const proxyList = document.querySelector(".proxy-list");
     if (!proxyList) return;
 
-    // Clear current list
     proxyList.innerHTML = "";
 
-    // Render new proxies
     data.proxies.forEach((proxy) => {
       const card = createProxyCard(proxy);
       proxyList.appendChild(card);
     });
     updateProxyAddressMasks();
 
-    // Re-load user votes
     await loadUserVotes();
   } catch (error) {
     console.error("Failed to refresh proxy list:", error);
@@ -734,7 +669,6 @@ function createProxyCard(proxy) {
   card.className = `proxy-card${proxy.pinned ? " pinned" : ""}`;
   card.dataset.proxyId = proxy.id;
 
-  // Determine badge class based on status and fallback
   let badgeClass = proxy.ping_status;
   if (proxy.is_fallback) {
     badgeClass = "fallback";
@@ -884,11 +818,9 @@ function showQRCode(server, port, secret, proxyType = "mtproto") {
       ? `tg://webproxy?server=${server}&secret=${secret}`
       : `tg://proxy?server=${server}&port=${port}&secret=${secret}`;
 
-  // Clear previous QR code
   const container = document.getElementById("qr-code-container");
   container.innerHTML = "";
 
-  // Generate QR code using the library
   const qrcode = new QRCode(container, {
     text: qrLink,
     width: 256,
