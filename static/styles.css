@@ -266,7 +266,7 @@ html.dark .theme-toggle .icon-moon { display: none; }
 .proxy-card:hover { transform: translateY(-2px); box-shadow: var(--md-sys-elevation-3); }
 .proxy-card.pinned {
   background: color-mix(in srgb, var(--md-sys-color-primary) 8%, var(--md-sys-color-surface-container));
-  border-left: 4px solid var(--md-sys-color-tertiary); box-shadow: var(--md-sys-elevation-2);
+  box-shadow: var(--md-sys-elevation-2);
 }
 
 .proxy-header { display: grid; grid-template-columns: 1fr auto; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
